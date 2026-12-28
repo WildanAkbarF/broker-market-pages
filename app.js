@@ -224,8 +224,14 @@ function updateHeaderUI() {
   const initial = (user?.name || 'G').slice(0, 1).toUpperCase();
   $('#home-auth-label').textContent = label;
   $('#market-auth-label').textContent = label;
-  $('#home-user-avatar').textContent = initial;
-  $('#market-user-avatar').textContent = initial;
+  ['#home-user-avatar', '#market-user-avatar'].forEach((sel) => {
+    const el = $(sel);
+    if (user?.avatar) {
+      el.innerHTML = `<img src="${esc(user.avatar)}" alt="" style="width:100%;height:100%;border-radius:50%;object-fit:cover" />`;
+    } else {
+      el.textContent = initial;
+    }
+  });
 
   // Render dynamic subnav categories on Home
   const subnavCats = $('#home-subnav-cats');
@@ -516,6 +522,14 @@ function buildPendingOrderFromCart() {
 }
 
 async function handleCheckout(mode = 'standard') {
+  const cfg = store.state.config;
+  const discordEnabled = Boolean((cfg.discordClientId || '').trim() || (cfg.supabaseUrl && cfg.supabaseAnonKey));
+  if (cfg.requireLoginToCheckout && discordEnabled && !store.state.user?.loggedIn) {
+    showToast('Silakan masuk dengan Discord terlebih dahulu untuk checkout.', 'error');
+    closeAllDrawers();
+    openAuthModal();
+    return;
+  }
   try {
     const order = buildPendingOrderFromCart();
 
@@ -629,6 +643,8 @@ function openAuthModal() {
   closeAllModals();
   const user = store.state.user;
   const hasSupabase = Boolean(store.state.config.supabaseUrl && store.state.config.supabaseAnonKey);
+  const hasDiscordDirect = Boolean((store.state.config.discordClientId || '').trim());
+  const discordReady = hasDiscordDirect || hasSupabase;
 
   $('#auth-modal-body').innerHTML = `
     ${
@@ -636,6 +652,7 @@ function openAuthModal() {
         ? `
       <div class="admin-card">
         <p style="margin:0 0 6px;font-size:0.82rem;color:var(--text-secondary)">Sedang masuk sebagai:</p>
+        ${user.avatar ? `<img src="${esc(user.avatar)}" alt="" style="width:44px;height:44px;border-radius:50%;margin-bottom:6px" />` : ''}
         <h4 style="margin:0 0 4px">${esc(user.name)} ${user.isAdmin ? '<span class="status-pill pending">⚡ Admin</span>' : ''}</h4>
         <p style="margin:0;font-size:0.76rem;color:var(--text-muted)">Provider: ${esc(user.provider || 'local')} ${user.discordId ? `· ID: ${esc(user.discordId)}` : ''}</p>
         <div style="margin-top:14px;display:flex;gap:8px">
@@ -643,11 +660,22 @@ function openAuthModal() {
           <button class="btn-danger small" id="auth-logout-btn">Keluar</button>
         </div>
       </div>`
-        : ''
+        : `
+    <div class="admin-card" style="text-align:center">
+      <h4>Masuk dengan Discord</h4>
+      <p style="margin:0 0 14px;font-size:0.8rem;color:var(--text-secondary)">
+        ${discordReady ? 'Login aman memakai akun Discord kamu. Kami hanya membaca username & avatar.' : 'Login Discord belum dikonfigurasi. Admin perlu mengisi Discord Client ID di config.js atau Admin Panel → Pengaturan & Hybrid.'}
+      </p>
+      <button class="btn-primary full-width" id="discord-oauth-btn" style="background:#5865F2;color:#fff" ${discordReady ? '' : 'disabled'}>
+        <svg width="18" height="18" viewBox="0 0 127 96" fill="currentColor"><path d="M107.7 8.1A105 105 0 0 0 81.5 0a72 72 0 0 0-3.4 6.8 97.7 97.7 0 0 0-29.1 0A72 72 0 0 0 45.6 0a105.9 105.9 0 0 0-26.3 8.1C2.8 32.7-1.7 56.6.5 80.2a105.7 105.7 0 0 0 32.2 16.2 77.7 77.7 0 0 0 6.9-11.2 68.4 68.4 0 0 1-10.9-5.2l2.7-2.1a75.6 75.6 0 0 0 64.3 0l2.7 2.1a68.7 68.7 0 0 1-10.9 5.2 77 77 0 0 0 6.9 11.2 105.3 105.3 0 0 0 32.2-16.2c2.6-27.3-4.5-51-18.9-72.1zM42.5 65.7c-6.3 0-11.4-5.7-11.4-12.8s5-12.8 11.4-12.8 11.5 5.8 11.4 12.8c0 7-5 12.8-11.4 12.8zm42.1 0c-6.3 0-11.4-5.7-11.4-12.8s5-12.8 11.4-12.8 11.5 5.8 11.4 12.8c0 7-5 12.8-11.4 12.8z"/></svg>
+        Masuk dengan Discord
+      </button>
+    </div>`
     }
 
-    <div class="admin-card">
-      <h4>Masuk Mode Lokal (GitHub Pages)</h4>
+    <details class="admin-card" style="margin-bottom:0">
+      <summary style="cursor:pointer;font-weight:700;font-size:0.85rem">Login manual / PIN Admin darurat</summary>
+      <div style="margin-top:12px">
       <form id="local-login-form">
         <div class="form-group">
           <label>Nama Karakter IC / Username Discord</label>
@@ -657,23 +685,10 @@ function openAuthModal() {
           <label>PIN Admin (Opsional — default: 1234)</label>
           <input type="password" id="login-pin-input" class="text-input" placeholder="Kosongkan jika pembeli biasa" />
         </div>
-        <button type="submit" class="btn-primary full-width">Simpan Profil / Masuk</button>
+        <button type="submit" class="btn-secondary full-width">Masuk Manual</button>
       </form>
-    </div>
-
-    <div class="admin-card" style="margin-bottom:0">
-      <h4>Login Discord OAuth (Mode Supabase)</h4>
-      <p style="margin:0 0 10px;font-size:0.78rem;color:var(--text-secondary)">
-        ${
-          hasSupabase
-            ? 'Supabase terdeteksi! Klik tombol di bawah untuk login dengan akun Discord asli.'
-            : 'Belum terhubung ke Supabase. Masukkan Supabase URL & Anon Key di Admin Panel → Pengaturan & Hybrid untuk mengaktifkan Login Discord OAuth.'
-        }
-      </p>
-      <button class="btn-secondary full-width" id="discord-oauth-btn" ${hasSupabase ? '' : 'disabled'}>
-        Masuk dengan Discord (Supabase OAuth)
-      </button>
-    </div>
+      </div>
+    </details>
   `;
 
   $('#modal-backdrop').classList.remove('hidden');
@@ -683,7 +698,7 @@ function openAuthModal() {
 // ==================== ADMIN PANEL (7 TABS) ====================
 function openAdminModal() {
   if (!isAdminUser()) {
-    showToast('Masukkan PIN Admin (default: 1234) untuk mengakses Mode Tuhan.', 'error');
+    showToast('Masuk dengan akun Discord yang terdaftar sebagai Admin untuk mengakses Mode Tuhan.', 'error');
     openAuthModal();
     return;
   }
@@ -1073,6 +1088,15 @@ function renderAdminSettingsTab() {
       </div>
 
       <div class="admin-card">
+        <h4>Login Discord (Tanpa Server)</h4>
+        <div class="form-group">
+          <label>Discord Application Client ID</label>
+          <input type="text" id="set-discord-client" class="text-input" value="${esc(cfg.discordClientId)}" placeholder="Contoh: 1234567890123456789" />
+          <small style="color:var(--text-muted);font-size:0.74rem">Redirect URI yang wajib didaftarkan di Discord Developer Portal → OAuth2: <code>${esc(store.getRedirectUri())}</code></small>
+        </div>
+      </div>
+
+      <div class="admin-card">
         <h4>Opsi 1 — Integrasi Checkout Statis (Discord Webhook & WhatsApp)</h4>
         <div class="form-grid-2">
           <div class="form-group">
@@ -1378,7 +1402,8 @@ function bindEvents() {
 
     if (target.closest('#discord-oauth-btn')) {
       try {
-        await store.signInWithDiscord();
+        if ((store.state.config.discordClientId || '').trim()) store.startDiscordLogin();
+        else await store.signInWithDiscord();
       } catch (err) {
         showToast(err.message, 'error');
       }
@@ -1739,6 +1764,7 @@ function bindEvents() {
       cfg.heroImageUrl = $('#set-hero-img').value.trim();
       cfg.flashSaleActive = $('#set-flash-active').checked;
       cfg.discordWebhookUrl = $('#set-webhook').value.trim();
+      cfg.discordClientId = $('#set-discord-client').value.trim();
       cfg.whatsappNumber = $('#set-wa').value.trim();
       cfg.supabaseUrl = $('#set-sb-url').value.trim();
       cfg.supabaseAnonKey = $('#set-sb-key').value.trim();
@@ -1766,6 +1792,14 @@ function bindEvents() {
 
 // ==================== BOOT ====================
 async function boot() {
+  let discordLoginMsg = null;
+  try {
+    const u = await store.handleDiscordRedirect();
+    if (u) discordLoginMsg = [`Selamat datang, ${u.name}!${u.isAdmin ? ' ⚡ Admin' : ''}`, 'success'];
+  } catch (err) {
+    discordLoginMsg = [err.message, 'error'];
+  }
+
   applyTheme();
   applyBranding();
   updateHeaderUI();
@@ -1776,6 +1810,7 @@ async function boot() {
 
   const initialHash = window.location.hash.replace('#', '');
   setRoute(initialHash === 'market' ? 'market' : 'home');
+  if (discordLoginMsg) showToast(...discordLoginMsg);
 
   // Coba sambungkan Supabase di background jika kredensial sudah diisi
   const connected = await store.initCloud();
