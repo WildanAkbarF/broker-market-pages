@@ -1,0 +1,44 @@
+/**
+ * BROKER MARKET — Konfigurasi Awal (Mode Hybrid)
+ * ------------------------------------------------------------------
+ * 1. Mode Statis (Default di GitHub Pages):
+ *    Langsung jalan tanpa server! Data disimpan di localStorage browser.
+ *    Isi `discordWebhookUrl` atau `whatsappNumber` agar checkout otomatis
+ *    terkirim ke Discord / WhatsApp kamu.
+ *
+ * 2. Mode Cloud (Supabase):
+ *    Isi `supabaseUrl` & `supabaseAnonKey` (atau atur langsung dari
+ *    Admin Panel -> tab "Pengaturan & Hybrid") untuk mengaktifkan
+ *    database real-time, sinkronisasi multi-user, dan Login Discord OAuth.
+ */
+export const DEFAULT_CONFIG = {
+  storeName: 'BROKER MARKET',
+  heroFlagText: 'BROKER',
+  tagline: 'Uang IC AEEEEE · Transaksi Cepat & Aman',
+  footerDescription:
+    'Marketplace roleplay terpercaya untuk kebutuhan senjata, amunisi, barham, dan material disnaker dengan sistem transaksi cepat.',
+  footerCopyright: '© 2026 BROKER MARKET. Seluruh hak cipta dilindungi. · Uang IC AEEEEE',
+
+  // Logo brand di header (kosongkan untuk ikon SVG default)
+  logoUrl: './assets/broker-logo.jpg',
+
+  // Opsional: ganti hero dengan video (.mp4) atau gambar banner
+  heroVideoUrl: '',
+  heroImageUrl: '',
+
+  // Opsi 1 (Statis): Notifikasi checkout otomatis
+  discordWebhookUrl: '',
+  whatsappNumber: '', // Format internasional tanpa +, contoh: 6281234567890
+
+  // Opsi 2 (Cloud): Integrasi Supabase
+  supabaseUrl: '',
+  supabaseAnonKey: '',
+
+  // Pengaturan Flash Sale
+  flashSaleActive: true,
+  flashSaleHoursLeft: 3,
+
+  // Keamanan Admin Panel di Mode Statis (default PIN: 1234)
+  adminPin: '1234',
+  adminDiscordIds: ['admin_broker', 'WildanAkbarF'],
+};
