@@ -282,6 +282,75 @@ export class HybridStore {
     }
   }
 
+  // ===== Discord OAuth2 langsung (Implicit Grant) — cocok untuk GitHub Pages =====
+  getRedirectUri() {
+    return window.location.origin + window.location.pathname;
+  }
+
+  startDiscordLogin() {
+    const clientId = (this.state.config.discordClientId || '').trim();
+    if (!clientId) {
+      throw new Error('Discord Client ID belum diisi (config.js / Admin Panel → Pengaturan & Hybrid).');
+    }
+    const stateToken = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    sessionStorage.setItem('broker_discord_oauth_state', stateToken);
+    const params = new URLSearchParams({
+      client_id: clientId,
+      response_type: 'token',
+      redirect_uri: this.getRedirectUri(),
+      scope: 'identify',
+      state: stateToken,
+      prompt: 'none',
+    });
+    window.location.href = `https://discord.com/oauth2/authorize?${params.toString()}`;
+  }
+
+  async handleDiscordRedirect() {
+    const hash = window.location.hash.replace(/^#/, '');
+    if (!hash.includes('access_token=') && !hash.includes('error=')) return null;
+
+    const params = new URLSearchParams(hash);
+    history.replaceState(null, '', window.location.pathname + '#market');
+
+    if (params.get('error')) {
+      throw new Error('Login Discord dibatalkan: ' + (params.get('error_description') || params.get('error')));
+    }
+
+    const expected = sessionStorage.getItem('broker_discord_oauth_state');
+    sessionStorage.removeItem('broker_discord_oauth_state');
+    if (!expected || expected !== params.get('state')) {
+      throw new Error('Validasi login Discord gagal (state tidak cocok). Silakan coba lagi.');
+    }
+
+    const token = params.get('access_token');
+    const res = await fetch('https://discord.com/api/users/@me', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new Error(`Gagal mengambil profil Discord (HTTP ${res.status})`);
+    const me = await res.json();
+
+    const displayName = me.global_name || me.username;
+    const avatar = me.avatar
+      ? `https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.png?size=64`
+      : `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(me.id) >> 22n) % 6}.png`;
+    const adminList = (this.state.config.adminDiscordIds || []).map((x) => String(x).toLowerCase());
+    const isAdmin = adminList.includes(String(me.id)) || adminList.includes(String(me.username).toLowerCase());
+
+    this.state.user = {
+      name: displayName,
+      username: me.username,
+      discordId: String(me.id),
+      avatar,
+      isAdmin,
+      loggedIn: true,
+      provider: 'discord',
+    };
+    this.saveLocal();
+
+    // Revoke tidak tersedia tanpa secret; token tidak disimpan sama sekali.
+    return this.state.user;
+  }
+
   async signInWithDiscord() {
     if (!this.supabase) {
       throw new Error('Isi Supabase URL & Anon Key di Admin Panel → Pengaturan & Hybrid terlebih dahulu.');
