@@ -2,8 +2,8 @@
  * BROKER MARKET — Main Application Controller
  * Mode Hybrid: GitHub Pages Statis + Discord Webhook/WA + Supabase Cloud
  */
-import { HybridStore } from './storage.js?v=20261228-3';
-import { makeProductSvg } from './data.js?v=20261228-3';
+import { HybridStore } from './storage.js?v=20261228-4';
+import { makeProductSvg } from './data.js?v=20261228-4';
 
 const store = new HybridStore();
 
@@ -124,7 +124,7 @@ function applyBranding() {
   const modeBadge = $('#storage-mode-badge');
   if (modeBadge) {
     if (store.isCloudConnected) {
-      modeBadge.textContent = '● Supabase Cloud';
+      modeBadge.textContent = '● Live Realtime';
       modeBadge.classList.add('cloud');
     } else {
       modeBadge.textContent = '● Mode Statis';
@@ -1808,6 +1808,24 @@ async function boot() {
   const initialHash = window.location.hash.replace('#', '');
   setRoute(initialHash === 'market' ? 'market' : 'home');
   if (discordLoginMsg) showToast(...discordLoginMsg);
+
+  // Callback Realtime: otomatis perbarui UI tanpa perlu refresh halaman
+  store.onRealtimeChange(() => {
+    applyBranding();
+    updateHeaderUI();
+    renderFooter();
+    if (currentRoute === 'market') renderMarket();
+    if (!$('#orders-modal').classList.contains('hidden')) renderOrdersModalBody();
+    if (!$('#cart-drawer').classList.contains('hidden')) renderCartDrawerBody();
+    // Jangan ganggu form jika Admin sedang mengetik input di Admin Panel
+    const activeTag = document.activeElement?.tagName;
+    const isTypingInAdmin =
+      !$('#admin-modal').classList.contains('hidden') &&
+      (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT');
+    if (!$('#admin-modal').classList.contains('hidden') && !isTypingInAdmin) {
+      renderAdminTab();
+    }
+  });
 
   // Coba sambungkan Supabase di background jika kredensial sudah diisi
   const connected = await store.initCloud();
