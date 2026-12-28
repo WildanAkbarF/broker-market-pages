@@ -3,13 +3,13 @@
  * - Mode 1 (Static/Local): Instant localStorage + Discord Webhook / WhatsApp Checkout
  * - Mode 2 (Cloud/Supabase): Auto-loads @supabase/supabase-js when URL & Anon Key exist
  */
-import { DEFAULT_CONFIG } from './config.js?v=20261228-2';
+import { DEFAULT_CONFIG } from './config.js?v=20261228-3';
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_PRODUCTS,
   DEFAULT_FINANCE,
   DEFAULT_LOGS,
-} from './data.js?v=20261228-2';
+} from './data.js?v=20261228-3';
 
 const STORAGE_KEY = 'broker_market_hybrid_state_v1';
 
@@ -32,6 +32,12 @@ export class HybridStore {
         }
         if (!mergedConfig.logoUrl && DEFAULT_CONFIG.logoUrl) {
           mergedConfig.logoUrl = DEFAULT_CONFIG.logoUrl;
+        }
+        if (!mergedConfig.supabaseUrl && DEFAULT_CONFIG.supabaseUrl) {
+          mergedConfig.supabaseUrl = DEFAULT_CONFIG.supabaseUrl;
+        }
+        if (!mergedConfig.supabaseAnonKey && DEFAULT_CONFIG.supabaseAnonKey) {
+          mergedConfig.supabaseAnonKey = DEFAULT_CONFIG.supabaseAnonKey;
         }
         mergedConfig.ownerDiscordIds = Array.from(
           new Set([...(DEFAULT_CONFIG.ownerDiscordIds || []), ...(mergedConfig.ownerDiscordIds || [])])
@@ -163,28 +169,54 @@ export class HybridStore {
   async pullFromSupabase() {
     if (!this.supabase) return;
 
-    const [catRes, prodRes, ordRes, finRes, logRes] = await Promise.all([
+    const [catRes, prodRes, ordRes, finRes, logRes, admRes] = await Promise.all([
       this.supabase.from('categories').select('*').order('created_at', { ascending: true }),
       this.supabase.from('products').select('*').order('created_at', { ascending: false }),
       this.supabase.from('orders').select('*').order('created_at', { ascending: false }),
       this.supabase.from('finance_logs').select('*').order('created_at', { ascending: false }),
       this.supabase.from('activity_logs').select('*').order('created_at', { ascending: false }).limit(80),
+      this.supabase.from('admin_users').select('*'),
     ]);
 
     if (catRes.error) throw catRes.error;
 
-    if (catRes.data?.length) {
-      this.state.categories = catRes.data.map((c) => ({
+    // Jika database Supabase baru dibuat (kosong), seed katalog awal otomatis sekali
+    if ((!catRes.data || catRes.data.length === 0) && (!prodRes.data || prodRes.data.length === 0)) {
+      for (const c of DEFAULT_CATEGORIES) {
+        await this.supabase.from('categories').upsert({
+          id: c.id,
+          name: c.name,
+          icon: c.icon,
+          description: c.description,
+          admin_only: c.adminOnly,
+        });
+      }
+      for (const p of DEFAULT_PRODUCTS) {
+        await this.supabase.from('products').upsert({
+          id: p.id,
+          name: p.name,
+          category_id: p.categoryId,
+          price: p.price,
+          original_price: p.originalPrice,
+          stock: p.stock,
+          flash_sale: p.flashSale,
+          official: p.official,
+          description: p.description,
+          image: p.image,
+        });
+      }
+      this.state.categories = structuredClone(DEFAULT_CATEGORIES);
+      this.state.products = structuredClone(DEFAULT_PRODUCTS);
+    } else {
+      this.state.categories = (catRes.data || []).map((c) => ({
         id: c.id,
         name: c.name,
         icon: c.icon || '📦',
         description: c.description || '',
         adminOnly: Boolean(c.admin_only),
       }));
-    }
 
-    if (prodRes.data?.length) {
-      this.state.products = prodRes.data.map((p) => ({
+      this.state.products = (prodRes.data || []).map((p) => ({
         id: p.id,
         name: p.name,
         categoryId: p.category_id,
@@ -196,6 +228,21 @@ export class HybridStore {
         description: p.description || '',
         image: p.image || '',
       }));
+    }
+
+    if (!admRes.error && Array.isArray(admRes.data)) {
+      const cloudAdmins = admRes.data.map((a) => String(a.discord_id));
+      this.state.config.adminDiscordIds = Array.from(
+        new Set([...(DEFAULT_CONFIG.adminDiscordIds || []), ...cloudAdmins])
+      );
+      if (this.state.user?.loggedIn) {
+        const idLow = String(this.state.user.discordId || '').toLowerCase();
+        const unameLow = String(this.state.user.username || this.state.user.name || '').toLowerCase();
+        const owners = (this.state.config.ownerDiscordIds || []).map((x) => String(x).toLowerCase());
+        const admins = this.state.config.adminDiscordIds.map((x) => String(x).toLowerCase());
+        this.state.user.isOwner = owners.includes(idLow) || owners.includes(unameLow);
+        this.state.user.isAdmin = this.state.user.isOwner || admins.includes(idLow) || admins.includes(unameLow);
+      }
     }
 
     if (ordRes.data) {
@@ -291,6 +338,16 @@ export class HybridStore {
       note: entry.note,
       created_at: entry.createdAt,
     });
+  }
+
+  async pushAdminUser(discordId) {
+    if (!this.isCloudConnected || !this.supabase) return;
+    await this.supabase.from('admin_users').upsert({ discord_id: String(discordId) });
+  }
+
+  async deleteAdminUserCloud(discordId) {
+    if (!this.isCloudConnected || !this.supabase) return;
+    await this.supabase.from('admin_users').delete().eq('discord_id', String(discordId));
   }
 
   async addLog(actor, action) {
