@@ -33,9 +33,35 @@ export class HybridStore {
         if (!mergedConfig.logoUrl && DEFAULT_CONFIG.logoUrl) {
           mergedConfig.logoUrl = DEFAULT_CONFIG.logoUrl;
         }
+        mergedConfig.ownerDiscordIds = Array.from(
+          new Set([...(DEFAULT_CONFIG.ownerDiscordIds || []), ...(mergedConfig.ownerDiscordIds || [])])
+        );
         mergedConfig.adminDiscordIds = Array.from(
           new Set([...(DEFAULT_CONFIG.adminDiscordIds || []), ...(mergedConfig.adminDiscordIds || [])])
         );
+        const loadedUser = parsed.user || {
+          name: 'Guest',
+          discordId: '',
+          isOwner: false,
+          isAdmin: false,
+          loggedIn: false,
+          provider: 'discord',
+        };
+        // Re-evaluate roles from owner/admin lists for Discord sessions; clear old local/PIN sessions
+        if (loadedUser.loggedIn && loadedUser.provider !== 'discord') {
+          loadedUser.loggedIn = false;
+          loadedUser.isOwner = false;
+          loadedUser.isAdmin = false;
+          loadedUser.name = 'Guest';
+          loadedUser.discordId = '';
+        } else if (loadedUser.loggedIn) {
+          const idLow = String(loadedUser.discordId || '').toLowerCase();
+          const unameLow = String(loadedUser.username || loadedUser.name || '').toLowerCase();
+          const owners = (mergedConfig.ownerDiscordIds || []).map((x) => String(x).toLowerCase());
+          const admins = (mergedConfig.adminDiscordIds || []).map((x) => String(x).toLowerCase());
+          loadedUser.isOwner = owners.includes(idLow) || owners.includes(unameLow);
+          loadedUser.isAdmin = loadedUser.isOwner || admins.includes(idLow) || admins.includes(unameLow);
+        }
         return {
           config: mergedConfig,
           categories: parsed.categories?.length ? parsed.categories : structuredClone(DEFAULT_CATEGORIES),
@@ -45,13 +71,7 @@ export class HybridStore {
           logs: Array.isArray(parsed.logs) ? parsed.logs : structuredClone(DEFAULT_LOGS),
           wishlist: Array.isArray(parsed.wishlist) ? parsed.wishlist : [],
           cart: Array.isArray(parsed.cart) ? parsed.cart : [],
-          user: parsed.user || {
-            name: 'Guest',
-            discordId: '',
-            isAdmin: false,
-            loggedIn: false,
-            provider: 'local',
-          },
+          user: loadedUser,
           theme: parsed.theme || 'dark',
         };
       }
@@ -71,9 +91,10 @@ export class HybridStore {
       user: {
         name: 'Guest',
         discordId: '',
+        isOwner: false,
         isAdmin: false,
         loggedIn: false,
-        provider: 'local',
+        provider: 'discord',
       },
       theme: 'dark',
     };
@@ -109,14 +130,17 @@ export class HybridStore {
         const meta = sbUser.user_metadata || {};
         const discordName = meta.full_name || meta.name || meta.user_name || sbUser.email || 'Discord User';
         const discordId = meta.provider_id || meta.sub || sbUser.id;
-        const isAdmin = this.state.config.adminDiscordIds.some(
-          (id) => id.toLowerCase() === String(discordId).toLowerCase() || id.toLowerCase() === String(discordName).toLowerCase()
-        );
+        const ownerList = (this.state.config.ownerDiscordIds || []).map((id) => String(id).toLowerCase());
+        const adminList = (this.state.config.adminDiscordIds || []).map((id) => String(id).toLowerCase());
+        const isOwner = ownerList.includes(String(discordId).toLowerCase()) || ownerList.includes(String(discordName).toLowerCase());
+        const isAdmin = isOwner || adminList.includes(String(discordId).toLowerCase()) || adminList.includes(String(discordName).toLowerCase());
         this.state.user = {
           name: discordName,
+          username: meta.user_name || discordName,
           discordId: String(discordId),
           avatar: meta.avatar_url || '',
-          isAdmin: isAdmin || this.state.user.isAdmin,
+          isOwner,
+          isAdmin,
           loggedIn: true,
           provider: 'discord',
         };
@@ -343,14 +367,17 @@ export class HybridStore {
     const avatar = me.avatar
       ? `https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.png?size=64`
       : `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(me.id) >> 22n) % 6}.png`;
+    const ownerList = (this.state.config.ownerDiscordIds || []).map((x) => String(x).toLowerCase());
     const adminList = (this.state.config.adminDiscordIds || []).map((x) => String(x).toLowerCase());
-    const isAdmin = adminList.includes(String(me.id)) || adminList.includes(String(me.username).toLowerCase());
+    const isOwner = ownerList.includes(String(me.id)) || ownerList.includes(String(me.username).toLowerCase());
+    const isAdmin = isOwner || adminList.includes(String(me.id)) || adminList.includes(String(me.username).toLowerCase());
 
     this.state.user = {
       name: displayName,
       username: me.username,
       discordId: String(me.id),
       avatar,
+      isOwner,
       isAdmin,
       loggedIn: true,
       provider: 'discord',
@@ -381,9 +408,10 @@ export class HybridStore {
     this.state.user = {
       name: 'Guest',
       discordId: '',
+      isOwner: false,
       isAdmin: false,
       loggedIn: false,
-      provider: 'local',
+      provider: 'discord',
     };
     this.saveLocal();
   }
