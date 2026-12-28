@@ -2,8 +2,8 @@
  * BROKER MARKET — Main Application Controller
  * Mode Hybrid: GitHub Pages Statis + Discord Webhook/WA + Supabase Cloud
  */
-import { HybridStore } from './storage.js?v=20261228-6';
-import { makeProductSvg } from './data.js?v=20261228-6';
+import { HybridStore } from './storage.js?v=20261228-7';
+import { makeProductSvg } from './data.js?v=20261228-7';
 
 const store = new HybridStore();
 
@@ -15,7 +15,22 @@ let currentAdminTab = 'orders';
 let editingProductId = null;
 let editingCategoryId = null;
 let editingFinanceId = null;
-let flashSecondsLeft = (store.state.config.flashSaleHoursLeft || 3) * 3600;
+
+function getFlashRemainingSeconds() {
+  const endIso = store.state.config.flashSaleEndTime;
+  if (endIso) {
+    const diff = Math.floor((new Date(endIso).getTime() - Date.now()) / 1000);
+    return Math.max(0, diff);
+  }
+  return (store.state.config.flashSaleHoursLeft || 3) * 3600;
+}
+
+function toLocalDatetimeInputValue(iso) {
+  const d = iso ? new Date(iso) : new Date(Date.now() + 3 * 3600 * 1000);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 // ==================== HELPERS ====================
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -337,10 +352,13 @@ function renderMarket() {
   // 2. Flash Sale Section
   const flashSection = $('#section-flash-sale');
   const flashItems = visibleProds.filter((p) => p.flashSale);
-  if (!store.state.config.flashSaleActive || flashItems.length === 0 || searchQuery.trim()) {
+  const flashEnded = Boolean(store.state.config.flashSaleEndTime) && getFlashRemainingSeconds() <= 0;
+  if (!store.state.config.flashSaleActive || flashEnded || flashItems.length === 0 || searchQuery.trim()) {
     flashSection.classList.add('hidden');
   } else {
     flashSection.classList.remove('hidden');
+    const noteEl = $('.flash-note', flashSection);
+    if (noteEl) noteEl.textContent = store.state.config.flashSaleNote || 'Harga spesial promo terbatas';
     $('#flash-sale-grid').innerHTML = flashItems.map(buildProductCardHtml).join('');
   }
 
@@ -791,8 +809,40 @@ function renderAdminProductsTab() {
   const editing = editingProductId
     ? store.state.products.find((p) => p.id === editingProductId)
     : null;
+  const cfg = store.state.config;
+  const endInputVal = toLocalDatetimeInputValue(cfg.flashSaleEndTime);
 
   return `
+    <div class="admin-card">
+      <h4>⚡ Pengaturan Jadwal & Jam Flash Sale</h4>
+      <form id="admin-flashsale-form">
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label>Berakhir Pada (Tanggal & Jam)</label>
+            <input type="datetime-local" id="fs-end-time" class="text-input" value="${esc(endInputVal)}" />
+          </div>
+          <div class="form-group">
+            <label>Teks Promo Flash Sale</label>
+            <input type="text" id="fs-note" class="text-input" value="${esc(cfg.flashSaleNote || 'Harga spesial promo terbatas')}" placeholder="Harga spesial promo terbatas" />
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+          <span style="font-size:0.76rem;color:var(--text-secondary)">Atur cepat dari sekarang:</span>
+          <button type="button" class="btn-secondary small" data-fs-preset="1">+1 Jam</button>
+          <button type="button" class="btn-secondary small" data-fs-preset="3">+3 Jam</button>
+          <button type="button" class="btn-secondary small" data-fs-preset="6">+6 Jam</button>
+          <button type="button" class="btn-secondary small" data-fs-preset="12">+12 Jam</button>
+          <button type="button" class="btn-secondary small" data-fs-preset="24">+24 Jam</button>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+          <label style="display:flex;align-items:center;gap:6px;font-size:0.84rem;cursor:pointer">
+            <input type="checkbox" id="fs-active" ${cfg.flashSaleActive ? 'checked' : ''} /> Aktifkan Section Flash Sale
+          </label>
+          <button type="submit" class="btn-primary">Simpan Jadwal Flash Sale</button>
+        </div>
+      </form>
+    </div>
+
     <div class="admin-card">
       <h4>${editing ? `Edit Produk: ${esc(editing.name)}` : 'Tambah Produk Baru'}</h4>
       <form id="admin-product-form">
@@ -1243,15 +1293,25 @@ function initHeroCanvas() {
 }
 
 // ==================== FLASH SALE TIMER ====================
+function updateFlashCountdownDisplay() {
+  const el = $('#flash-countdown');
+  if (!el) return;
+  const rem = getFlashRemainingSeconds();
+  if (store.state.config.flashSaleEndTime && rem <= 0) {
+    el.textContent = '00 : 00 : 00';
+    if (currentRoute === 'market') $('#section-flash-sale')?.classList.add('hidden');
+    return;
+  }
+  const days = Math.floor(rem / 86400);
+  const hrs = String(Math.floor((rem % 86400) / 3600)).padStart(2, '0');
+  const mins = String(Math.floor((rem % 3600) / 60)).padStart(2, '0');
+  const secs = String(rem % 60).padStart(2, '0');
+  el.textContent = days > 0 ? `${days}h ${hrs} : ${mins} : ${secs}` : `${hrs} : ${mins} : ${secs}`;
+}
+
 function startFlashCountdown() {
-  setInterval(() => {
-    if (flashSecondsLeft > 0) flashSecondsLeft--;
-    const hrs = String(Math.floor(flashSecondsLeft / 3600)).padStart(2, '0');
-    const mins = String(Math.floor((flashSecondsLeft % 3600) / 60)).padStart(2, '0');
-    const secs = String(flashSecondsLeft % 60).padStart(2, '0');
-    const el = $('#flash-countdown');
-    if (el) el.textContent = `${hrs} : ${mins} : ${secs}`;
-  }, 1000);
+  updateFlashCountdownDisplay();
+  setInterval(updateFlashCountdownDisplay, 1000);
 }
 
 // ==================== GLOBAL EVENT DELEGATION ====================
@@ -1470,6 +1530,16 @@ function bindEvents() {
       editingCategoryId = null;
       editingFinanceId = null;
       renderAdminTab();
+      return;
+    }
+
+    // Flash Sale quick preset buttons (+1h, +3h, +6h, +12h, +24h)
+    const fsPresetBtn = target.closest('[data-fs-preset]');
+    if (fsPresetBtn) {
+      const hours = Number(fsPresetBtn.dataset.fsPreset) || 1;
+      const targetIso = new Date(Date.now() + hours * 3600 * 1000).toISOString();
+      const input = $('#fs-end-time');
+      if (input) input.value = toLocalDatetimeInputValue(targetIso);
       return;
     }
 
@@ -1727,6 +1797,29 @@ function bindEvents() {
   // Form submissions
   document.addEventListener('submit', async (e) => {
     const form = e.target;
+
+    // Admin Flash Sale Schedule Form
+    if (form.id === 'admin-flashsale-form') {
+      e.preventDefault();
+      const active = $('#fs-active').checked;
+      const rawLocal = $('#fs-end-time').value;
+      const note = $('#fs-note').value.trim() || 'Harga spesial promo terbatas';
+      const endIso = rawLocal ? new Date(rawLocal).toISOString() : '';
+
+      store.state.config.flashSaleActive = active;
+      store.state.config.flashSaleEndTime = endIso;
+      store.state.config.flashSaleNote = note;
+      store.saveLocal();
+      await store.pushFlashSaleConfig();
+      await store.addLog(
+        store.state.user.name,
+        `Atur Flash Sale (${active ? 'Aktif' : 'Nonaktif'}${endIso ? `, selesai ${fmtDate(endIso)}` : ''})`
+      );
+      updateFlashCountdownDisplay();
+      if (currentRoute === 'market') renderMarket();
+      showToast('Jadwal Flash Sale disimpan & disinkronkan!');
+      return;
+    }
 
     // Admin Product Form
     if (form.id === 'admin-product-form') {
