@@ -3,13 +3,13 @@
  * - Mode 1 (Static/Local): Instant localStorage + Discord Webhook / WhatsApp Checkout
  * - Mode 2 (Cloud/Supabase): Auto-loads @supabase/supabase-js when URL & Anon Key exist
  */
-import { DEFAULT_CONFIG } from './config.js?v=20261228-5';
+import { DEFAULT_CONFIG } from './config.js?v=20261228-6';
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_PRODUCTS,
   DEFAULT_FINANCE,
   DEFAULT_LOGS,
-} from './data.js?v=20261228-5';
+} from './data.js?v=20261228-6';
 
 const STORAGE_KEY = 'broker_market_hybrid_state_v1';
 
@@ -423,6 +423,11 @@ export class HybridStore {
     });
   }
 
+  async deleteOrderCloud(orderId) {
+    if (!this.isCloudConnected || !this.supabase) return;
+    await this.supabase.from('orders').delete().eq('id', orderId);
+  }
+
   async pushFinance(entry) {
     if (!this.isCloudConnected || !this.supabase) return;
     await this.supabase.from('finance_logs').upsert({
@@ -432,6 +437,11 @@ export class HybridStore {
       note: entry.note,
       created_at: entry.createdAt,
     });
+  }
+
+  async deleteFinanceCloud(financeId) {
+    if (!this.isCloudConnected || !this.supabase) return;
+    await this.supabase.from('finance_logs').delete().eq('id', financeId);
   }
 
   async pushAdminUser(discordId) {
