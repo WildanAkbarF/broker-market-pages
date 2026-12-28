@@ -75,9 +75,10 @@ button, input, select, textarea {
 }
 
 .container {
-  max-width: 1320px;
+  width: 100%;
+  max-width: 1380px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 28px;
 }
 
 /* ==================== VIEWS ==================== */
@@ -107,9 +108,10 @@ button, input, select, textarea {
 }
 
 .header-inner {
+  width: 100%;
   max-width: 1380px;
   margin: 0 auto;
-  padding: 12px 24px;
+  padding: 12px 28px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -591,7 +593,7 @@ button, input, select, textarea {
 /* Category Cards */
 .category-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px;
 }
 
