@@ -167,7 +167,7 @@ function renderFooter() {
         <ul>
           <li><button data-route="home">Halaman Utama</button></li>
           <li><button data-route="market">Katalog Market</button></li>
-          <li><button class="open-admin-btn">Admin Panel</button></li>
+          ${isAdminUser() ? '<li><button class="open-admin-btn">Admin Panel</button></li>' : ''}
         </ul>
       </div>
     </div>
@@ -242,9 +242,9 @@ function updateHeaderUI() {
     }
   });
 
-  // Render dynamic subnav categories on Home
+  // Render dynamic subnav categories on Home (Khusus Admin hanya tampil untuk Owner/Admin)
   const subnavCats = $('#home-subnav-cats');
-  subnavCats.innerHTML = store.state.categories
+  subnavCats.innerHTML = getVisibleCategories()
     .map((c) => {
       const cls = c.adminOnly ? 'subnav-link admin-cat-link' : 'subnav-link';
       const prefix = c.adminOnly ? '🔒 ' : '';
