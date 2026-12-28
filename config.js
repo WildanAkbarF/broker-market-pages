@@ -36,8 +36,8 @@ export const DEFAULT_CONFIG = {
   whatsappNumber: '', // Format internasional tanpa +, contoh: 6281234567890
 
   // Opsi 2 (Cloud): Integrasi Supabase
-  supabaseUrl: '',
-  supabaseAnonKey: '',
+  supabaseUrl: 'https://cczfnwumedcytroshmcg.supabase.co',
+  supabaseAnonKey: 'sb_publishable_mhR3WXCqy_pMaws_jEQiPw_raoFuF2t',
 
   // Pengaturan Flash Sale
   flashSaleActive: true,
