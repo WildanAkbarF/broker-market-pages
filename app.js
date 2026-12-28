@@ -2,8 +2,8 @@
  * BROKER MARKET — Main Application Controller
  * Mode Hybrid: GitHub Pages Statis + Discord Webhook/WA + Supabase Cloud
  */
-import { HybridStore } from './storage.js?v=20261228-5';
-import { makeProductSvg } from './data.js?v=20261228-5';
+import { HybridStore } from './storage.js?v=20261228-6';
+import { makeProductSvg } from './data.js?v=20261228-6';
 
 const store = new HybridStore();
 
@@ -13,6 +13,8 @@ let searchQuery = '';
 let sortMode = 'featured';
 let currentAdminTab = 'orders';
 let editingProductId = null;
+let editingCategoryId = null;
+let editingFinanceId = null;
 let flashSecondsLeft = (store.state.config.flashSaleHoursLeft || 3) * 3600;
 
 // ==================== HELPERS ====================
@@ -765,12 +767,15 @@ function renderAdminOrdersTab() {
                 <td>${o.items.map((i) => `${esc(i.name)} ×${i.qty}`).join('<br/>')}</td>
                 <td><strong>${fmtMoney(o.total)}</strong></td>
                 <td>
-                  <select class="select-input" style="min-width:130px" data-order-status="${esc(o.id)}">
-                    <option value="pending" ${o.status === 'pending' ? 'selected' : ''}>Menunggu</option>
-                    <option value="processing" ${o.status === 'processing' ? 'selected' : ''}>Diproses</option>
-                    <option value="completed" ${o.status === 'completed' ? 'selected' : ''}>Selesai</option>
-                    <option value="cancelled" ${o.status === 'cancelled' ? 'selected' : ''}>Dibatalkan</option>
-                  </select>
+                  <div style="display:flex;gap:6px;align-items:center">
+                    <select class="select-input" style="min-width:125px" data-order-status="${esc(o.id)}">
+                      <option value="pending" ${o.status === 'pending' ? 'selected' : ''}>Menunggu</option>
+                      <option value="processing" ${o.status === 'processing' ? 'selected' : ''}>Diproses</option>
+                      <option value="completed" ${o.status === 'completed' ? 'selected' : ''}>Selesai</option>
+                      <option value="cancelled" ${o.status === 'cancelled' ? 'selected' : ''}>Dibatalkan</option>
+                    </select>
+                    <button class="btn-danger small" data-del-order="${esc(o.id)}" title="Hapus order">Hapus</button>
+                  </div>
                 </td>
               </tr>`
               )
@@ -880,28 +885,35 @@ function renderAdminProductsTab() {
 }
 
 function renderAdminCategoriesTab() {
+  const editing = editingCategoryId
+    ? store.state.categories.find((c) => c.id === editingCategoryId)
+    : null;
+
   return `
     <div class="admin-card">
-      <h4>Tambah Kategori Baru</h4>
+      <h4>${editing ? `Edit Kategori: ${esc(editing.name)}` : 'Tambah Kategori Baru'}</h4>
       <form id="admin-cat-form">
         <div class="form-grid-2">
           <div class="form-group">
             <label>Nama Kategori</label>
-            <input type="text" id="cat-name" class="text-input" placeholder="Contoh: Kendaraan" required />
+            <input type="text" id="cat-name" class="text-input" value="${esc(editing?.name || '')}" placeholder="Contoh: Kendaraan" required />
           </div>
           <div class="form-group">
             <label>Ikon Emoji</label>
-            <input type="text" id="cat-icon" class="text-input" value="📦" />
+            <input type="text" id="cat-icon" class="text-input" value="${esc(editing?.icon || '📦')}" />
           </div>
         </div>
         <div class="form-group">
           <label>Deskripsi</label>
-          <input type="text" id="cat-desc" class="text-input" placeholder="Deskripsi singkat kategori..." />
+          <input type="text" id="cat-desc" class="text-input" value="${esc(editing?.description || '')}" placeholder="Deskripsi singkat kategori..." />
         </div>
         <label style="display:flex;align-items:center;gap:6px;font-size:0.82rem;margin-bottom:12px;cursor:pointer">
-          <input type="checkbox" id="cat-admin-only" /> Khusus Admin (🔒)
+          <input type="checkbox" id="cat-admin-only" ${editing?.adminOnly ? 'checked' : ''} /> Khusus Admin (🔒)
         </label>
-        <button type="submit" class="btn-primary">+ Tambah Kategori</button>
+        <div style="display:flex;gap:8px">
+          <button type="submit" class="btn-primary">${editing ? 'Simpan Perubahan' : '+ Tambah Kategori'}</button>
+          ${editing ? '<button type="button" class="btn-secondary" id="cancel-edit-cat">Batal Edit</button>' : ''}
+        </div>
       </form>
     </div>
 
@@ -923,6 +935,7 @@ function renderAdminCategoriesTab() {
                   <div style="display:flex;gap:6px;align-items:center">
                     <button class="btn-secondary small" data-move-cat="${esc(c.id)}" data-move-dir="-1" ${idx === 0 ? 'disabled' : ''} title="Geser ke atas">▲</button>
                     <button class="btn-secondary small" data-move-cat="${esc(c.id)}" data-move-dir="1" ${idx === store.state.categories.length - 1 ? 'disabled' : ''} title="Geser ke bawah">▼</button>
+                    <button class="btn-secondary small" data-edit-cat="${esc(c.id)}">Edit</button>
                     <button class="btn-danger small" data-del-cat="${esc(c.id)}">Hapus</button>
                   </div>
                 </td>
@@ -937,6 +950,10 @@ function renderAdminCategoriesTab() {
 }
 
 function renderAdminFinanceTab() {
+  const editing = editingFinanceId
+    ? store.state.finance.find((f) => f.id === editingFinanceId)
+    : null;
+
   const income = store.state.finance
     .filter((f) => f.type === 'income')
     .reduce((s, f) => s + Number(f.amount), 0);
@@ -953,26 +970,29 @@ function renderAdminFinanceTab() {
     </div>
 
     <div class="admin-card">
-      <h4>Catat Transaksi Keuangan</h4>
+      <h4>${editing ? 'Edit Transaksi Keuangan' : 'Catat Transaksi Keuangan'}</h4>
       <form id="admin-finance-form">
         <div class="form-grid-2">
           <div class="form-group">
             <label>Jenis</label>
             <select id="fin-type" class="select-input">
-              <option value="income">Pemasukan (+)</option>
-              <option value="expense">Pengeluaran (-)</option>
+              <option value="income" ${editing?.type === 'income' ? 'selected' : ''}>Pemasukan (+)</option>
+              <option value="expense" ${editing?.type === 'expense' ? 'selected' : ''}>Pengeluaran (-)</option>
             </select>
           </div>
           <div class="form-group">
             <label>Nominal ($)</label>
-            <input type="number" id="fin-amount" class="text-input" min="1" required />
+            <input type="number" id="fin-amount" class="text-input" min="1" value="${editing?.amount ?? ''}" required />
           </div>
         </div>
         <div class="form-group">
           <label>Keterangan</label>
-          <input type="text" id="fin-note" class="text-input" placeholder="Contoh: Restock peluru 5.56mm" required />
+          <input type="text" id="fin-note" class="text-input" value="${esc(editing?.note || '')}" placeholder="Contoh: Restock peluru 5.56mm" required />
         </div>
-        <button type="submit" class="btn-primary">Catat Transaksi</button>
+        <div style="display:flex;gap:8px">
+          <button type="submit" class="btn-primary">${editing ? 'Simpan Perubahan' : 'Catat Transaksi'}</button>
+          ${editing ? '<button type="button" class="btn-secondary" id="cancel-edit-fin">Batal Edit</button>' : ''}
+        </div>
       </form>
     </div>
 
@@ -980,7 +1000,7 @@ function renderAdminFinanceTab() {
       <h4>Buku Kas (${store.state.finance.length})</h4>
       <div class="data-table-wrap">
         <table class="data-table">
-          <thead><tr><th>Waktu</th><th>Jenis</th><th>Keterangan</th><th>Nominal</th></tr></thead>
+          <thead><tr><th>Waktu</th><th>Jenis</th><th>Keterangan</th><th>Nominal</th><th>Aksi</th></tr></thead>
           <tbody>
             ${store.state.finance
               .map(
@@ -990,6 +1010,10 @@ function renderAdminFinanceTab() {
                 <td><span class="status-pill ${f.type === 'income' ? 'completed' : 'cancelled'}">${f.type === 'income' ? 'Masuk' : 'Keluar'}</span></td>
                 <td>${esc(f.note)}</td>
                 <td><strong>${f.type === 'income' ? '+' : '-'}${fmtMoney(f.amount)}</strong></td>
+                <td style="display:flex;gap:6px">
+                  <button class="btn-secondary small" data-edit-fin="${esc(f.id)}">Edit</button>
+                  <button class="btn-danger small" data-del-fin="${esc(f.id)}">Hapus</button>
+                </td>
               </tr>`
               )
               .join('')}
@@ -1443,6 +1467,8 @@ function bindEvents() {
     if (tabBtn) {
       currentAdminTab = tabBtn.dataset.tab;
       editingProductId = null;
+      editingCategoryId = null;
+      editingFinanceId = null;
       renderAdminTab();
       return;
     }
@@ -1452,6 +1478,7 @@ function bindEvents() {
     if (editProdBtn) {
       editingProductId = editProdBtn.dataset.editProd;
       renderAdminTab();
+      $('#admin-tab-content')?.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     if (target.closest('#cancel-edit-prod')) {
@@ -1470,6 +1497,58 @@ function bindEvents() {
       renderAdminTab();
       renderMarket();
       showToast('Produk dihapus');
+      return;
+    }
+
+    // Admin Order Delete
+    const delOrderBtn = target.closest('[data-del-order]');
+    if (delOrderBtn) {
+      const id = delOrderBtn.dataset.delOrder;
+      store.state.orders = store.state.orders.filter((o) => o.id !== id);
+      store.saveLocal();
+      await store.deleteOrderCloud(id);
+      await store.addLog(store.state.user.name, `Menghapus order: #${id}`);
+      renderAdminTab();
+      showToast(`Order #${id} dihapus`);
+      return;
+    }
+
+    // Admin Category Edit / Cancel
+    const editCatBtn = target.closest('[data-edit-cat]');
+    if (editCatBtn) {
+      editingCategoryId = editCatBtn.dataset.editCat;
+      renderAdminTab();
+      $('#admin-tab-content')?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (target.closest('#cancel-edit-cat')) {
+      editingCategoryId = null;
+      renderAdminTab();
+      return;
+    }
+
+    // Admin Finance Edit / Cancel / Delete
+    const editFinBtn = target.closest('[data-edit-fin]');
+    if (editFinBtn) {
+      editingFinanceId = editFinBtn.dataset.editFin;
+      renderAdminTab();
+      $('#admin-tab-content')?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (target.closest('#cancel-edit-fin')) {
+      editingFinanceId = null;
+      renderAdminTab();
+      return;
+    }
+    const delFinBtn = target.closest('[data-del-fin]');
+    if (delFinBtn) {
+      const id = delFinBtn.dataset.delFin;
+      store.state.finance = store.state.finance.filter((f) => f.id !== id);
+      store.saveLocal();
+      await store.deleteFinanceCloud(id);
+      await store.addLog(store.state.user.name, `Menghapus transaksi keuangan: ${id}`);
+      renderAdminTab();
+      showToast('Transaksi keuangan dihapus');
       return;
     }
 
@@ -1717,46 +1796,83 @@ function bindEvents() {
       return;
     }
 
-    // Admin Category Form
+    // Admin Category Form (Tambah / Edit)
     if (form.id === 'admin-cat-form') {
       e.preventDefault();
       const name = $('#cat-name').value.trim();
-      const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cat-' + Date.now();
-      const cat = {
-        id,
-        name,
-        icon: $('#cat-icon').value.trim() || '📦',
-        description: $('#cat-desc').value.trim(),
-        adminOnly: $('#cat-admin-only').checked,
-      };
-      store.state.categories.push(cat);
+      const icon = $('#cat-icon').value.trim() || '📦';
+      const description = $('#cat-desc').value.trim();
+      const adminOnly = $('#cat-admin-only').checked;
+
+      if (editingCategoryId) {
+        const idx = store.state.categories.findIndex((c) => c.id === editingCategoryId);
+        if (idx >= 0) {
+          store.state.categories[idx] = {
+            ...store.state.categories[idx],
+            name,
+            icon,
+            description,
+            adminOnly,
+          };
+          await store.pushCategory(store.state.categories[idx]);
+          await store.addLog(store.state.user.name, `Mengubah kategori: ${name}`);
+        }
+        editingCategoryId = null;
+        showToast('Kategori berhasil diperbarui!');
+      } else {
+        const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cat-' + Date.now();
+        const cat = { id, name, icon, description, adminOnly };
+        store.state.categories.push(cat);
+        await store.pushCategory(cat);
+        await store.addLog(store.state.user.name, `Menambah kategori: ${name}`);
+        showToast('Kategori baru ditambahkan!');
+      }
+
       store.saveLocal();
-      await store.pushCategory(cat);
-      await store.addLog(store.state.user.name, `Menambah kategori: ${name}`);
       updateHeaderUI();
       renderFooter();
       renderAdminTab();
       renderMarket();
-      showToast('Kategori baru ditambahkan!');
       return;
     }
 
-    // Admin Finance Form
+    // Admin Finance Form (Tambah / Edit)
     if (form.id === 'admin-finance-form') {
       e.preventDefault();
-      const entry = {
-        id: 'fin-' + Date.now(),
-        type: $('#fin-type').value,
-        amount: Number($('#fin-amount').value) || 0,
-        note: $('#fin-note').value.trim(),
-        createdAt: new Date().toISOString(),
-      };
-      store.state.finance.unshift(entry);
+      const type = $('#fin-type').value;
+      const amount = Number($('#fin-amount').value) || 0;
+      const note = $('#fin-note').value.trim();
+
+      if (editingFinanceId) {
+        const idx = store.state.finance.findIndex((f) => f.id === editingFinanceId);
+        if (idx >= 0) {
+          store.state.finance[idx] = {
+            ...store.state.finance[idx],
+            type,
+            amount,
+            note,
+          };
+          await store.pushFinance(store.state.finance[idx]);
+          await store.addLog(store.state.user.name, `Mengubah transaksi keuangan: ${note}`);
+        }
+        editingFinanceId = null;
+        showToast('Transaksi keuangan diperbarui!');
+      } else {
+        const entry = {
+          id: 'fin-' + Date.now(),
+          type,
+          amount,
+          note,
+          createdAt: new Date().toISOString(),
+        };
+        store.state.finance.unshift(entry);
+        await store.pushFinance(entry);
+        await store.addLog(store.state.user.name, `Catat keuangan (${entry.type}): ${fmtMoney(entry.amount)}`);
+        showToast('Transaksi keuangan dicatat!');
+      }
+
       store.saveLocal();
-      await store.pushFinance(entry);
-      await store.addLog(store.state.user.name, `Catat keuangan (${entry.type}): ${fmtMoney(entry.amount)}`);
       renderAdminTab();
-      showToast('Transaksi keuangan dicatat!');
       return;
     }
 
