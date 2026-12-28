@@ -3,13 +3,13 @@
  * - Mode 1 (Static/Local): Instant localStorage + Discord Webhook / WhatsApp Checkout
  * - Mode 2 (Cloud/Supabase): Auto-loads @supabase/supabase-js when URL & Anon Key exist
  */
-import { DEFAULT_CONFIG } from './config.js';
+import { DEFAULT_CONFIG } from './config.js?v=20261228-2';
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_PRODUCTS,
   DEFAULT_FINANCE,
   DEFAULT_LOGS,
-} from './data.js';
+} from './data.js?v=20261228-2';
 
 const STORAGE_KEY = 'broker_market_hybrid_state_v1';
 
