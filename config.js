@@ -45,5 +45,5 @@ export const DEFAULT_CONFIG = {
 
   // Keamanan Admin Panel di Mode Statis (default PIN: 1234)
   adminPin: '1234',
-  adminDiscordIds: ['admin_broker', 'WildanAkbarF'],
+  adminDiscordIds: ['1280418917122314240', 'admin_broker', 'WildanAkbarF'],
 };
