@@ -60,8 +60,12 @@ function showToast(msg, type = 'success') {
   }, 3000);
 }
 
+function isOwnerUser() {
+  return Boolean(store.state.user?.loggedIn && store.state.user?.isOwner);
+}
+
 function isAdminUser() {
-  return Boolean(store.state.user?.isAdmin);
+  return Boolean(store.state.user?.loggedIn && (store.state.user?.isOwner || store.state.user?.isAdmin));
 }
 
 function getVisibleCategories() {
@@ -224,6 +228,11 @@ function updateHeaderUI() {
   const initial = (user?.name || 'G').slice(0, 1).toUpperCase();
   $('#home-auth-label').textContent = label;
   $('#market-auth-label').textContent = label;
+
+  // Tampilkan tombol Admin hanya untuk Owner / Admin yang diberi akses
+  $$('.open-admin-btn').forEach((btn) => {
+    btn.classList.toggle('hidden', !isAdminUser());
+  });
   ['#home-user-avatar', '#market-user-avatar'].forEach((sel) => {
     const el = $(sel);
     if (user?.avatar) {
@@ -646,25 +655,35 @@ function openAuthModal() {
   const hasDiscordDirect = Boolean((store.state.config.discordClientId || '').trim());
   const discordReady = hasDiscordDirect || hasSupabase;
 
+  const roleBadge = user?.isOwner
+    ? '<span class="status-pill pending">👑 Owner</span>'
+    : user?.isAdmin
+    ? '<span class="status-pill pending">⚡ Admin</span>'
+    : '<span class="status-pill completed">Member</span>';
+
   $('#auth-modal-body').innerHTML = `
     ${
       user?.loggedIn
         ? `
-      <div class="admin-card">
-        <p style="margin:0 0 6px;font-size:0.82rem;color:var(--text-secondary)">Sedang masuk sebagai:</p>
-        ${user.avatar ? `<img src="${esc(user.avatar)}" alt="" style="width:44px;height:44px;border-radius:50%;margin-bottom:6px" />` : ''}
-        <h4 style="margin:0 0 4px">${esc(user.name)} ${user.isAdmin ? '<span class="status-pill pending">⚡ Admin</span>' : ''}</h4>
-        <p style="margin:0;font-size:0.76rem;color:var(--text-muted)">Provider: ${esc(user.provider || 'local')} ${user.discordId ? `· ID: ${esc(user.discordId)}` : ''}</p>
+      <div class="admin-card" style="margin-bottom:0">
+        <p style="margin:0 0 8px;font-size:0.82rem;color:var(--text-secondary)">Sedang masuk dengan Discord:</p>
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">
+          ${user.avatar ? `<img src="${esc(user.avatar)}" alt="" style="width:48px;height:48px;border-radius:50%;object-fit:cover" />` : ''}
+          <div>
+            <h4 style="margin:0 0 4px">${esc(user.name)} ${roleBadge}</h4>
+            <p style="margin:0;font-size:0.76rem;color:var(--text-muted)">Discord ID: <code>${esc(user.discordId || '-')}</code></p>
+          </div>
+        </div>
         <div style="margin-top:14px;display:flex;gap:8px">
-          ${user.isAdmin ? '<button class="btn-primary small" id="auth-go-admin">Buka Admin Panel</button>' : ''}
+          ${isAdminUser() ? '<button class="btn-primary small" id="auth-go-admin">Buka Admin Panel</button>' : ''}
           <button class="btn-danger small" id="auth-logout-btn">Keluar</button>
         </div>
       </div>`
         : `
-    <div class="admin-card" style="text-align:center">
+    <div class="admin-card" style="text-align:center;margin-bottom:0">
       <h4>Masuk dengan Discord</h4>
       <p style="margin:0 0 14px;font-size:0.8rem;color:var(--text-secondary)">
-        ${discordReady ? 'Login aman memakai akun Discord kamu. Kami hanya membaca username & avatar.' : 'Login Discord belum dikonfigurasi. Admin perlu mengisi Discord Client ID di config.js atau Admin Panel → Pengaturan & Hybrid.'}
+        ${discordReady ? 'Login aman memakai akun Discord kamu. Akses Admin diberikan langsung oleh Owner berdasarkan Discord ID.' : 'Login Discord belum dikonfigurasi. Owner perlu mengisi Discord Client ID di config.js.'}
       </p>
       <button class="btn-primary full-width" id="discord-oauth-btn" style="background:#5865F2;color:#fff" ${discordReady ? '' : 'disabled'}>
         <svg width="18" height="18" viewBox="0 0 127 96" fill="currentColor"><path d="M107.7 8.1A105 105 0 0 0 81.5 0a72 72 0 0 0-3.4 6.8 97.7 97.7 0 0 0-29.1 0A72 72 0 0 0 45.6 0a105.9 105.9 0 0 0-26.3 8.1C2.8 32.7-1.7 56.6.5 80.2a105.7 105.7 0 0 0 32.2 16.2 77.7 77.7 0 0 0 6.9-11.2 68.4 68.4 0 0 1-10.9-5.2l2.7-2.1a75.6 75.6 0 0 0 64.3 0l2.7 2.1a68.7 68.7 0 0 1-10.9 5.2 77 77 0 0 0 6.9 11.2 105.3 105.3 0 0 0 32.2-16.2c2.6-27.3-4.5-51-18.9-72.1zM42.5 65.7c-6.3 0-11.4-5.7-11.4-12.8s5-12.8 11.4-12.8 11.5 5.8 11.4 12.8c0 7-5 12.8-11.4 12.8zm42.1 0c-6.3 0-11.4-5.7-11.4-12.8s5-12.8 11.4-12.8 11.5 5.8 11.4 12.8c0 7-5 12.8-11.4 12.8z"/></svg>
@@ -672,23 +691,6 @@ function openAuthModal() {
       </button>
     </div>`
     }
-
-    <details class="admin-card" style="margin-bottom:0">
-      <summary style="cursor:pointer;font-weight:700;font-size:0.85rem">Login manual / PIN Admin darurat</summary>
-      <div style="margin-top:12px">
-      <form id="local-login-form">
-        <div class="form-group">
-          <label>Nama Karakter IC / Username Discord</label>
-          <input type="text" id="login-name-input" class="text-input" value="${esc(user?.loggedIn ? user.name : '')}" placeholder="Contoh: Wildan_Broker" required />
-        </div>
-        <div class="form-group">
-          <label>PIN Admin (Opsional — default: 1234)</label>
-          <input type="password" id="login-pin-input" class="text-input" placeholder="Kosongkan jika pembeli biasa" />
-        </div>
-        <button type="submit" class="btn-secondary full-width">Masuk Manual</button>
-      </form>
-      </div>
-    </details>
   `;
 
   $('#modal-backdrop').classList.remove('hidden');
@@ -992,35 +994,54 @@ function renderAdminFinanceTab() {
 }
 
 function renderAdminUsersTab() {
+  const owner = isOwnerUser();
+  const owners = store.state.config.ownerDiscordIds || [];
+  const admins = store.state.config.adminDiscordIds || [];
+
   return `
     <div class="admin-card">
-      <h4>Keamanan Admin Panel (Mode Statis)</h4>
-      <form id="admin-pin-form" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
-        <div class="form-group" style="flex:1;margin:0">
-          <label>PIN Admin Lokal</label>
-          <input type="text" id="new-admin-pin" class="text-input" value="${esc(store.state.config.adminPin)}" required />
-        </div>
-        <button type="submit" class="btn-primary">Simpan PIN</button>
-      </form>
-    </div>
-
-    <div class="admin-card">
-      <h4>Whitelist Discord ID / Username Admin (Mode Supabase OAuth)</h4>
-      <form id="admin-discord-add-form" style="display:flex;gap:10px;margin-bottom:14px">
-        <input type="text" id="new-admin-discord" class="text-input" placeholder="Masukkan Discord ID atau username..." required />
-        <button type="submit" class="btn-primary">+ Tambah</button>
-      </form>
+      <h4>👑 Owner Market (Akses Penuh)</h4>
+      <p style="margin:0 0 12px;font-size:0.78rem;color:var(--text-secondary)">
+        Hanya Owner yang dapat memberi atau mencabut akses Admin kepada pengguna Discord lain.
+      </p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        ${(store.state.config.adminDiscordIds || [])
-          .map(
-            (id) => `
-          <span class="status-pill pending" style="gap:8px;padding:6px 12px">
-            ${esc(id)}
-            <button data-del-admin-id="${esc(id)}" style="border:none;background:none;cursor:pointer;color:inherit;font-weight:800">✕</button>
-          </span>`
-          )
+        ${owners
+          .map((id) => `<span class="status-pill pending" style="padding:6px 12px">👑 ${esc(id)}</span>`)
           .join('')}
       </div>
+    </div>
+
+    <div class="admin-card" style="margin-bottom:0">
+      <h4>⚡ Daftar Admin (Diberi Akses oleh Owner)</h4>
+      ${
+        owner
+          ? `
+      <form id="admin-discord-add-form" style="display:flex;gap:10px;margin-bottom:14px">
+        <input type="text" id="new-admin-discord" class="text-input" placeholder="Masukkan Discord User ID atau username Discord..." required />
+        <button type="submit" class="btn-primary">+ Beri Akses Admin</button>
+      </form>`
+          : `<p style="margin:0 0 12px;font-size:0.78rem;color:var(--accent-amber)">🔒 Hanya Owner yang dapat menambah atau menghapus Admin.</p>`
+      }
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${
+          admins.length
+            ? admins
+                .map(
+                  (id) => `
+          <span class="status-pill completed" style="gap:8px;padding:6px 12px">
+            ⚡ ${esc(id)}
+            ${owner ? `<button data-del-admin-id="${esc(id)}" style="border:none;background:none;cursor:pointer;color:inherit;font-weight:800" title="Cabut akses Admin">✕</button>` : ''}
+          </span>`
+                )
+                .join('')
+            : '<span style="font-size:0.8rem;color:var(--text-muted)">Belum ada Admin tambahan.</span>'
+        }
+      </div>
+      ${
+        owner && !store.isCloudConnected
+          ? `<p style="margin:14px 0 0;font-size:0.74rem;color:var(--text-muted)">Catatan Mode Statis: perubahan di sini tersimpan di browser ini. Agar Admin baru langsung aktif di perangkat mereka, tambahkan ID mereka ke <code>adminDiscordIds</code> di <code>config.js</code> (atau hubungkan Supabase).</p>`
+          : ''
+      }
     </div>
   `;
 }
@@ -1461,13 +1482,19 @@ function bindEvents() {
       return;
     }
 
-    // Admin Discord ID remove
+    // Admin Discord ID remove (Owner only)
     const delAdminId = target.closest('[data-del-admin-id]');
     if (delAdminId) {
+      if (!isOwnerUser()) {
+        showToast('Hanya Owner yang dapat mencabut akses Admin.', 'error');
+        return;
+      }
       const val = delAdminId.dataset.delAdminId;
       store.state.config.adminDiscordIds = store.state.config.adminDiscordIds.filter((i) => i !== val);
       store.saveLocal();
+      await store.addLog(store.state.user.name, `Mencabut akses Admin: ${val}`);
       renderAdminTab();
+      showToast(`Akses Admin ${val} dicabut`);
       return;
     }
 
@@ -1591,34 +1618,6 @@ function bindEvents() {
   document.addEventListener('submit', async (e) => {
     const form = e.target;
 
-    // Local Login Form
-    if (form.id === 'local-login-form') {
-      e.preventDefault();
-      const name = $('#login-name-input').value.trim();
-      const pin = $('#login-pin-input').value.trim();
-      const isAdmin = pin !== '' && pin === String(store.state.config.adminPin);
-
-      if (pin !== '' && !isAdmin) {
-        showToast('PIN Admin salah!', 'error');
-        return;
-      }
-
-      store.state.user = {
-        name,
-        discordId: name,
-        isAdmin,
-        loggedIn: true,
-        provider: 'local',
-      };
-      store.saveLocal();
-      updateHeaderUI();
-      renderFooter();
-      if (currentRoute === 'market') renderMarket();
-      closeAllModals();
-      showToast(isAdmin ? `Selamat datang Admin ${name} ⚡` : `Masuk sebagai ${name}`);
-      return;
-    }
-
     // Admin Product Form
     if (form.id === 'admin-product-form') {
       e.preventDefault();
@@ -1730,24 +1729,20 @@ function bindEvents() {
       return;
     }
 
-    // Admin PIN form
-    if (form.id === 'admin-pin-form') {
-      e.preventDefault();
-      store.state.config.adminPin = $('#new-admin-pin').value.trim() || '1234';
-      store.saveLocal();
-      showToast('PIN Admin berhasil diperbarui');
-      return;
-    }
-
-    // Admin Discord ID form
+    // Admin Discord ID form (Owner only)
     if (form.id === 'admin-discord-add-form') {
       e.preventDefault();
+      if (!isOwnerUser()) {
+        showToast('Hanya Owner yang dapat memberi akses Admin.', 'error');
+        return;
+      }
       const id = $('#new-admin-discord').value.trim();
       if (id && !store.state.config.adminDiscordIds.includes(id)) {
         store.state.config.adminDiscordIds.push(id);
         store.saveLocal();
+        await store.addLog(store.state.user.name, `Memberi akses Admin ke: ${id}`);
         renderAdminTab();
-        showToast('Discord Admin ditambahkan');
+        showToast(`Akses Admin diberikan ke ${id}`);
       }
       return;
     }
