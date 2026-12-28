@@ -1,0 +1,1790 @@
+/**
+ * BROKER MARKET — Main Application Controller
+ * Mode Hybrid: GitHub Pages Statis + Discord Webhook/WA + Supabase Cloud
+ */
+import { HybridStore } from './storage.js';
+import { makeProductSvg } from './data.js';
+
+const store = new HybridStore();
+
+let currentRoute = 'home';
+let selectedCategory = 'all';
+let searchQuery = '';
+let sortMode = 'featured';
+let currentAdminTab = 'orders';
+let editingProductId = null;
+let flashSecondsLeft = (store.state.config.flashSaleHoursLeft || 3) * 3600;
+
+// ==================== HELPERS ====================
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+function esc(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmtMoney(n) {
+  return '$' + Number(n || 0).toLocaleString('en-US');
+}
+
+function fmtDate(iso) {
+  try {
+    return new Date(iso).toLocaleString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function showToast(msg, type = 'success') {
+  const container = $('#toast-container');
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = '0';
+    el.style.transform = 'translateY(8px)';
+    el.style.transition = 'all 0.2s ease';
+    setTimeout(() => el.remove(), 220);
+  }, 3000);
+}
+
+function isAdminUser() {
+  return Boolean(store.state.user?.isAdmin);
+}
+
+function getVisibleCategories() {
+  return store.state.categories.filter((c) => !c.adminOnly || isAdminUser());
+}
+
+function getVisibleProducts() {
+  const allowedCatIds = new Set(getVisibleCategories().map((c) => c.id));
+  return store.state.products.filter((p) => allowedCatIds.has(p.categoryId));
+}
+
+// ==================== THEME & BRANDING ====================
+function applyTheme() {
+  const theme = store.state.theme || 'dark';
+  document.documentElement.setAttribute('data-theme', theme);
+  $$('.theme-icon').forEach((el) => {
+    el.textContent = theme === 'dark' ? '☀' : '☾';
+  });
+}
+
+function applyBranding() {
+  const cfg = store.state.config;
+  document.title = `${cfg.storeName} — Desktop Marketplace`;
+  $$('[data-store-name]').forEach((el) => (el.textContent = cfg.storeName));
+  const flagText = $('#hero-flag-text');
+  if (flagText) flagText.textContent = (cfg.heroFlagText || 'BROKER').slice(0, 10).toUpperCase();
+  const taglineEl = $('#hero-tagline');
+  if (taglineEl) taglineEl.textContent = cfg.tagline;
+
+  if (cfg.logoUrl) {
+    $$('.brand-emblem').forEach((el) => {
+      el.innerHTML = `<img src="${esc(cfg.logoUrl)}" alt="Logo" style="width:100%;height:100%;object-fit:cover;border-radius:6px" />`;
+    });
+  }
+
+  const videoEl = $('#hero-video');
+  const imgEl = $('#hero-image');
+  const emblemEl = $('#hero-default-emblem');
+
+  if (cfg.heroVideoUrl) {
+    videoEl.src = cfg.heroVideoUrl;
+    videoEl.classList.remove('hidden');
+    imgEl.classList.add('hidden');
+    emblemEl.classList.add('hidden');
+  } else if (cfg.heroImageUrl) {
+    imgEl.src = cfg.heroImageUrl;
+    imgEl.classList.remove('hidden');
+    videoEl.classList.add('hidden');
+    emblemEl.classList.add('hidden');
+  } else {
+    videoEl.classList.add('hidden');
+    imgEl.classList.add('hidden');
+    emblemEl.classList.remove('hidden');
+  }
+
+  const modeBadge = $('#storage-mode-badge');
+  if (modeBadge) {
+    if (store.isCloudConnected) {
+      modeBadge.textContent = '● Supabase Cloud';
+      modeBadge.classList.add('cloud');
+    } else {
+      modeBadge.textContent = '● Mode Statis';
+      modeBadge.classList.remove('cloud');
+    }
+  }
+}
+
+function renderFooter() {
+  const cfg = store.state.config;
+  const catsHtml = getVisibleCategories()
+    .map(
+      (c) =>
+        `<li><button data-footer-cat="${esc(c.id)}">${esc(c.name)}</button></li>`
+    )
+    .join('');
+
+  const html = `
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <div class="brand-logo compact">
+          <span class="brand-title">${esc(cfg.storeName)}</span>
+        </div>
+        <p>${esc(cfg.footerDescription)}</p>
+      </div>
+      <div class="footer-col">
+        <h4>Kategori</h4>
+        <ul>${catsHtml}</ul>
+      </div>
+      <div class="footer-col">
+        <h4>Bantuan</h4>
+        <ul>
+          <li><button class="open-orders-btn">Lacak Pesanan</button></li>
+          <li><button class="open-wishlist-btn">Wishlist Saya</button></li>
+          <li><button class="open-cart-btn">Keranjang Belanja</button></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h4>Tentang Kami</h4>
+        <ul>
+          <li><button data-route="home">Halaman Utama</button></li>
+          <li><button data-route="market">Katalog Market</button></li>
+          <li><button class="open-admin-btn">Admin Panel</button></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>${esc(cfg.footerCopyright)}</span>
+      <span>Hybrid Engine · GitHub Pages Ready</span>
+    </div>
+  `;
+
+  $('#home-footer').innerHTML = html;
+  $('#market-footer').innerHTML = html;
+}
+
+// ==================== ROUTING ====================
+function setRoute(route, opts = {}) {
+  currentRoute = route === 'market' ? 'market' : 'home';
+  if (window.location.hash !== `#${currentRoute}`) {
+    history.replaceState(null, '', `#${currentRoute}`);
+  }
+  $('#view-home').classList.toggle('active', currentRoute === 'home');
+  $('#view-market').classList.toggle('active', currentRoute === 'market');
+
+  if (opts.category) {
+    selectedCategory = opts.category;
+  }
+
+  if (currentRoute === 'market') {
+    renderMarket();
+    if (opts.scrollTo === 'flash-sale') {
+      setTimeout(() => {
+        $('#section-flash-sale')?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
+    } else if (opts.scrollTo === 'products') {
+      setTimeout(() => {
+        $('#section-products')?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  } else {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
+// ==================== HEADER / AUTH / COUNTS ====================
+function updateHeaderUI() {
+  const cartTotalQty = store.state.cart.reduce((sum, i) => sum + i.qty, 0);
+  $$('[data-cart-count]').forEach((el) => (el.textContent = String(cartTotalQty)));
+
+  const wishCount = store.state.wishlist.length;
+  $$('[data-wishlist-count]').forEach((el) => {
+    el.textContent = String(wishCount);
+    el.classList.toggle('hidden', wishCount === 0);
+  });
+
+  const user = store.state.user;
+  const label = user?.loggedIn ? `${user.name}` : 'Masuk';
+  const initial = (user?.name || 'G').slice(0, 1).toUpperCase();
+  $('#home-auth-label').textContent = label;
+  $('#market-auth-label').textContent = label;
+  $('#home-user-avatar').textContent = initial;
+  $('#market-user-avatar').textContent = initial;
+
+  // Render dynamic subnav categories on Home
+  const subnavCats = $('#home-subnav-cats');
+  subnavCats.innerHTML = store.state.categories
+    .map((c) => {
+      const cls = c.adminOnly ? 'subnav-link admin-cat-link' : 'subnav-link';
+      const prefix = c.adminOnly ? '🔒 ' : '';
+      return `<a href="#market" class="${cls}" data-market-cat="${esc(c.id)}">${prefix}${esc(c.name)}</a>`;
+    })
+    .join('');
+
+  // Render dropdown menu in Market header
+  const dropdown = $('#cat-dropdown-menu');
+  dropdown.innerHTML = `
+    <button class="cat-dropdown-item" data-select-cat="all"><span>Semua Produk</span><span>${getVisibleProducts().length}</span></button>
+    ${getVisibleCategories()
+      .map((c) => {
+        const cnt = store.state.products.filter((p) => p.categoryId === c.id).length;
+        return `<button class="cat-dropdown-item" data-select-cat="${esc(c.id)}"><span>${esc(c.icon)} ${esc(c.name)}</span><span>${cnt}</span></button>`;
+      })
+      .join('')}
+  `;
+}
+
+// ==================== MARKET RENDERING ====================
+function buildProductCardHtml(p) {
+  const cat = store.state.categories.find((c) => c.id === p.categoryId);
+  const isWished = store.state.wishlist.includes(p.id);
+  const outOfStock = p.stock <= 0;
+  const lowStock = p.stock > 0 && p.stock <= 5;
+
+  return `
+    <article class="product-card" data-product-id="${esc(p.id)}">
+      <div class="product-media">
+        <img src="${esc(p.image || makeProductSvg(p.name))}" alt="${esc(p.name)}" loading="lazy" />
+        <div class="product-badge-row">
+          ${p.official ? '<span class="badge-official">Official</span>' : ''}
+          ${p.flashSale ? '<span class="badge-flash">Flash Sale</span>' : ''}
+        </div>
+        <button class="wishlist-heart-btn ${isWished ? 'active' : ''}" data-toggle-wish="${esc(p.id)}" title="Simpan ke Wishlist">
+          ${isWished ? '♥' : '♡'}
+        </button>
+      </div>
+      <div class="product-body">
+        <span class="product-cat-label">${esc(cat?.name || 'Umum')}</span>
+        <h3 class="product-title">${esc(p.name)}</h3>
+        <p class="product-desc">${esc(p.description || '')}</p>
+        <div class="product-price-row">
+          <div>
+            <span class="product-price">${fmtMoney(p.price)}</span>
+            ${p.originalPrice ? `<span class="product-old-price">${fmtMoney(p.originalPrice)}</span>` : ''}
+          </div>
+          <span class="product-stock ${lowStock || outOfStock ? 'low' : ''}">
+            ${outOfStock ? 'Habis' : `Stok: ${p.stock}`}
+          </span>
+        </div>
+        <div class="product-buy-row">
+          <div class="qty-control">
+            <button class="qty-btn" data-qty-delta="-1" ${outOfStock ? 'disabled' : ''}>−</button>
+            <input type="number" class="qty-input" value="1" min="1" max="${Math.max(1, p.stock)}" ${outOfStock ? 'disabled' : ''} />
+            <button class="qty-btn" data-qty-delta="1" ${outOfStock ? 'disabled' : ''}>+</button>
+          </div>
+          <button class="btn-primary flex-1" data-add-cart="${esc(p.id)}" ${outOfStock ? 'disabled' : ''}>
+            ${outOfStock ? 'Stok Habis' : '+ Keranjang'}
+          </button>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderMarket() {
+  const visibleCats = getVisibleCategories();
+  const visibleProds = getVisibleProducts();
+
+  // 1. Category Cards
+  $('#category-cards-grid').innerHTML = visibleCats
+    .map((c) => {
+      const count = visibleProds.filter((p) => p.categoryId === c.id).length;
+      return `
+        <button class="category-card ${c.adminOnly ? 'admin-only' : ''}" data-select-cat="${esc(c.id)}">
+          <div class="category-icon-box">${esc(c.icon || '📦')}</div>
+          <div>
+            <h3>${esc(c.name)} ${c.adminOnly ? '🔒' : ''}</h3>
+            <p>${count} produk · ${esc(c.description || '')}</p>
+          </div>
+        </button>
+      `;
+    })
+    .join('');
+
+  // 2. Flash Sale Section
+  const flashSection = $('#section-flash-sale');
+  const flashItems = visibleProds.filter((p) => p.flashSale);
+  if (!store.state.config.flashSaleActive || flashItems.length === 0 || searchQuery.trim()) {
+    flashSection.classList.add('hidden');
+  } else {
+    flashSection.classList.remove('hidden');
+    $('#flash-sale-grid').innerHTML = flashItems.map(buildProductCardHtml).join('');
+  }
+
+  // 3. Filter Pills
+  const pillsHtml = [
+    `<button class="filter-pill ${selectedCategory === 'all' ? 'active' : ''}" data-select-cat="all">Semua</button>`,
+    ...visibleCats.map((c) => {
+      const active = selectedCategory === c.id ? 'active' : '';
+      const adminCls = c.adminOnly ? 'admin-pill' : '';
+      return `<button class="filter-pill ${adminCls} ${active}" data-select-cat="${esc(c.id)}">${c.adminOnly ? '🔒 ' : ''}${esc(c.name)}</button>`;
+    }),
+  ].join('');
+  $('#category-filter-pills').innerHTML = pillsHtml;
+
+  // 4. Filtered & Sorted Products
+  let list = [...visibleProds];
+  if (selectedCategory !== 'all') {
+    list = list.filter((p) => p.categoryId === selectedCategory);
+  }
+  const q = searchQuery.trim().toLowerCase();
+  if (q) {
+    list = list.filter((p) => {
+      const catName = store.state.categories.find((c) => c.id === p.categoryId)?.name || '';
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.description || '').toLowerCase().includes(q) ||
+        catName.toLowerCase().includes(q)
+      );
+    });
+  }
+
+  if (sortMode === 'price-asc') list.sort((a, b) => a.price - b.price);
+  else if (sortMode === 'price-desc') list.sort((a, b) => b.price - a.price);
+  else if (sortMode === 'stock-desc') list.sort((a, b) => b.stock - a.stock);
+
+  const activeCatObj = store.state.categories.find((c) => c.id === selectedCategory);
+  $('#products-heading').textContent = q
+    ? `Hasil Pencarian: "${searchQuery}"`
+    : activeCatObj
+    ? `Kategori: ${activeCatObj.name}`
+    : 'Rekomendasi Pilihan';
+  $('#products-count-sub').textContent = `Menampilkan ${list.length} produk`;
+
+  if (list.length === 0) {
+    $('#products-grid').innerHTML = `<div class="empty-state" style="grid-column:1/-1">Tidak ada produk yang cocok dengan filter saat ini.</div>`;
+  } else {
+    $('#products-grid').innerHTML = list.map(buildProductCardHtml).join('');
+  }
+}
+
+// ==================== WISHLIST & CART DRAWERS ====================
+function closeAllDrawers() {
+  $('#drawer-backdrop').classList.add('hidden');
+  $('#wishlist-drawer').classList.add('hidden');
+  $('#cart-drawer').classList.add('hidden');
+}
+
+function openWishlistDrawer() {
+  closeAllDrawers();
+  const listEl = $('#wishlist-items-list');
+  const items = store.state.wishlist
+    .map((id) => store.state.products.find((p) => p.id === id))
+    .filter(Boolean);
+
+  if (!items.length) {
+    listEl.innerHTML = `<div class="empty-state">Wishlist Anda masih kosong.<br/>Klik ikon hati pada produk untuk menyimpan.</div>`;
+  } else {
+    listEl.innerHTML = items
+      .map(
+        (p) => `
+      <div class="drawer-item">
+        <img src="${esc(p.image || makeProductSvg(p.name))}" alt="${esc(p.name)}" />
+        <div class="drawer-item-info">
+          <h4>${esc(p.name)}</h4>
+          <p>${fmtMoney(p.price)} · Stok ${p.stock}</p>
+        </div>
+        <button class="btn-primary small" data-wish-to-cart="${esc(p.id)}">+ Cart</button>
+        <button class="btn-danger small" data-toggle-wish="${esc(p.id)}">✕</button>
+      </div>`
+      )
+      .join('');
+  }
+
+  $('#drawer-backdrop').classList.remove('hidden');
+  $('#wishlist-drawer').classList.remove('hidden');
+}
+
+function openCartDrawer() {
+  closeAllDrawers();
+  renderCartDrawerBody();
+  if (store.state.user?.loggedIn && !$('#checkout-buyer-name').value) {
+    $('#checkout-buyer-name').value = store.state.user.name;
+  }
+  $('#drawer-backdrop').classList.remove('hidden');
+  $('#cart-drawer').classList.remove('hidden');
+}
+
+function renderCartDrawerBody() {
+  const listEl = $('#cart-items-list');
+  const cart = store.state.cart;
+
+  if (!cart.length) {
+    listEl.innerHTML = `<div class="empty-state">Keranjang belanja kosong.<br/>Tambahkan produk dari katalog market.</div>`;
+    $('#cart-total-display').textContent = '$0';
+    $('#checkout-submit-btn').disabled = true;
+    return;
+  }
+
+  let total = 0;
+  listEl.innerHTML = cart
+    .map((item) => {
+      const prod = store.state.products.find((p) => p.id === item.productId);
+      if (!prod) return '';
+      const sub = prod.price * item.qty;
+      total += sub;
+      return `
+        <div class="drawer-item">
+          <img src="${esc(prod.image || makeProductSvg(prod.name))}" alt="${esc(prod.name)}" />
+          <div class="drawer-item-info">
+            <h4>${esc(prod.name)}</h4>
+            <p>${fmtMoney(prod.price)} × ${item.qty} = ${fmtMoney(sub)}</p>
+          </div>
+          <div class="qty-control" style="height:30px">
+            <button class="qty-btn" data-cart-dec="${esc(prod.id)}">−</button>
+            <span style="padding:0 8px;font-size:0.8rem;font-weight:700">${item.qty}</span>
+            <button class="qty-btn" data-cart-inc="${esc(prod.id)}">+</button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  $('#cart-total-display').textContent = fmtMoney(total);
+  $('#checkout-submit-btn').disabled = false;
+}
+
+function addToCart(productId, qty = 1) {
+  const prod = store.state.products.find((p) => p.id === productId);
+  if (!prod || prod.stock <= 0) {
+    showToast('Stok produk tidak mencukupi.', 'error');
+    return;
+  }
+  const existing = store.state.cart.find((i) => i.productId === productId);
+  const nextQty = (existing ? existing.qty : 0) + qty;
+  if (nextQty > prod.stock) {
+    showToast(`Maksimal stok tersedia: ${prod.stock}`, 'error');
+    return;
+  }
+  if (existing) existing.qty = nextQty;
+  else store.state.cart.push({ productId, qty });
+
+  store.saveLocal();
+  updateHeaderUI();
+  showToast(`${prod.name} (×${qty}) masuk ke keranjang!`);
+}
+
+function buildPendingOrderFromCart() {
+  const buyerName = $('#checkout-buyer-name').value.trim() || store.state.user?.name || 'Guest IC';
+  const note = $('#checkout-note').value.trim();
+  const items = [];
+  let total = 0;
+
+  for (const ci of store.state.cart) {
+    const prod = store.state.products.find((p) => p.id === ci.productId);
+    if (!prod) continue;
+    if (ci.qty > prod.stock) {
+      throw new Error(`Stok "${prod.name}" hanya tersisa ${prod.stock}`);
+    }
+    items.push({
+      productId: prod.id,
+      name: prod.name,
+      price: prod.price,
+      qty: ci.qty,
+    });
+    total += prod.price * ci.qty;
+  }
+
+  if (!items.length) throw new Error('Keranjang belanja masih kosong.');
+
+  return {
+    id: 'BRK-' + Date.now().toString().slice(-6),
+    buyerName,
+    discordId: store.state.user?.discordId || '',
+    note,
+    items,
+    total,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  };
+}
+
+async function handleCheckout(mode = 'standard') {
+  try {
+    const order = buildPendingOrderFromCart();
+
+    if (mode === 'copy') {
+      await navigator.clipboard.writeText(store.buildOrderText(order));
+      showToast('Format order disalin ke clipboard!');
+      return;
+    }
+
+    if (mode === 'whatsapp') {
+      const waNum = (store.state.config.whatsappNumber || '').replace(/[^0-9]/g, '');
+      const text = encodeURIComponent(store.buildOrderText(order));
+      const url = waNum ? `https://wa.me/${waNum}?text=${text}` : `https://wa.me/?text=${text}`;
+      window.open(url, '_blank', 'noopener');
+      showToast('Membuka WhatsApp dengan rincian order...');
+      return;
+    }
+
+    // Standard checkout: kurangi stok, simpan order, kirim Discord Webhook / Supabase
+    for (const item of order.items) {
+      const prod = store.state.products.find((p) => p.id === item.productId);
+      if (prod) {
+        prod.stock = Math.max(0, prod.stock - item.qty);
+        await store.pushProduct(prod);
+      }
+    }
+
+    store.state.orders.unshift(order);
+    store.state.cart = [];
+    store.saveLocal();
+    await store.pushOrder(order);
+    await store.addLog(order.buyerName, `Membuat order baru #${order.id} senilai ${fmtMoney(order.total)}`);
+
+    let webhookMsg = '';
+    if (store.state.config.discordWebhookUrl) {
+      try {
+        await store.sendDiscordWebhook(order);
+        webhookMsg = ' & terkirim ke Discord!';
+      } catch (err) {
+        console.warn(err);
+        webhookMsg = ' (Webhook Discord gagal, cek URL di Admin)';
+      }
+    }
+
+    $('#checkout-note').value = '';
+    updateHeaderUI();
+    renderMarket();
+    closeAllDrawers();
+    showToast(`Order #${order.id} berhasil dibuat${webhookMsg}`);
+    openOrdersModal();
+  } catch (err) {
+    showToast(err.message || 'Checkout gagal', 'error');
+  }
+}
+
+// ==================== MODALS ====================
+function closeAllModals() {
+  $('#modal-backdrop').classList.add('hidden');
+  $('#orders-modal').classList.add('hidden');
+  $('#auth-modal').classList.add('hidden');
+  $('#admin-modal').classList.add('hidden');
+}
+
+function openOrdersModal() {
+  closeAllModals();
+  renderOrdersModalBody();
+  $('#modal-backdrop').classList.remove('hidden');
+  $('#orders-modal').classList.remove('hidden');
+}
+
+function renderOrdersModalBody() {
+  const body = $('#orders-list-body');
+  const orders = store.state.orders;
+  if (!orders.length) {
+    body.innerHTML = `<div class="empty-state">Belum ada riwayat pesanan.</div>`;
+    return;
+  }
+
+  const statusMap = {
+    pending: 'Menunggu',
+    processing: 'Diproses',
+    completed: 'Selesai',
+    cancelled: 'Dibatalkan',
+  };
+
+  body.innerHTML = orders
+    .map(
+      (o) => `
+      <div class="admin-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+          <div>
+            <strong>#${esc(o.id)}</strong> · <span>${esc(o.buyerName)}</span>
+            <div style="font-size:0.74rem;color:var(--text-muted)">${fmtDate(o.createdAt)}</div>
+          </div>
+          <span class="status-pill ${esc(o.status)}">${statusMap[o.status] || esc(o.status)}</span>
+        </div>
+        <ul style="margin:6px 0;padding-left:18px;font-size:0.82rem;color:var(--text-secondary)">
+          ${o.items.map((it) => `<li>${esc(it.name)} × ${it.qty} (${fmtMoney(it.price * it.qty)})</li>`).join('')}
+        </ul>
+        ${o.note ? `<p style="margin:6px 0 0;font-size:0.78rem;color:var(--text-muted)">Catatan: ${esc(o.note)}</p>` : ''}
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:8px;border-top:1px solid var(--border-subtle)">
+          <strong style="color:var(--accent-emerald)">Total: ${fmtMoney(o.total)}</strong>
+          <button class="btn-secondary small" data-copy-order="${esc(o.id)}">Salin Struk</button>
+        </div>
+      </div>`
+    )
+    .join('');
+}
+
+function openAuthModal() {
+  closeAllModals();
+  const user = store.state.user;
+  const hasSupabase = Boolean(store.state.config.supabaseUrl && store.state.config.supabaseAnonKey);
+
+  $('#auth-modal-body').innerHTML = `
+    ${
+      user?.loggedIn
+        ? `
+      <div class="admin-card">
+        <p style="margin:0 0 6px;font-size:0.82rem;color:var(--text-secondary)">Sedang masuk sebagai:</p>
+        <h4 style="margin:0 0 4px">${esc(user.name)} ${user.isAdmin ? '<span class="status-pill pending">⚡ Admin</span>' : ''}</h4>
+        <p style="margin:0;font-size:0.76rem;color:var(--text-muted)">Provider: ${esc(user.provider || 'local')} ${user.discordId ? `· ID: ${esc(user.discordId)}` : ''}</p>
+        <div style="margin-top:14px;display:flex;gap:8px">
+          ${user.isAdmin ? '<button class="btn-primary small" id="auth-go-admin">Buka Admin Panel</button>' : ''}
+          <button class="btn-danger small" id="auth-logout-btn">Keluar</button>
+        </div>
+      </div>`
+        : ''
+    }
+
+    <div class="admin-card">
+      <h4>Masuk Mode Lokal (GitHub Pages)</h4>
+      <form id="local-login-form">
+        <div class="form-group">
+          <label>Nama Karakter IC / Username Discord</label>
+          <input type="text" id="login-name-input" class="text-input" value="${esc(user?.loggedIn ? user.name : '')}" placeholder="Contoh: Wildan_Broker" required />
+        </div>
+        <div class="form-group">
+          <label>PIN Admin (Opsional — default: 1234)</label>
+          <input type="password" id="login-pin-input" class="text-input" placeholder="Kosongkan jika pembeli biasa" />
+        </div>
+        <button type="submit" class="btn-primary full-width">Simpan Profil / Masuk</button>
+      </form>
+    </div>
+
+    <div class="admin-card" style="margin-bottom:0">
+      <h4>Login Discord OAuth (Mode Supabase)</h4>
+      <p style="margin:0 0 10px;font-size:0.78rem;color:var(--text-secondary)">
+        ${
+          hasSupabase
+            ? 'Supabase terdeteksi! Klik tombol di bawah untuk login dengan akun Discord asli.'
+            : 'Belum terhubung ke Supabase. Masukkan Supabase URL & Anon Key di Admin Panel → Pengaturan & Hybrid untuk mengaktifkan Login Discord OAuth.'
+        }
+      </p>
+      <button class="btn-secondary full-width" id="discord-oauth-btn" ${hasSupabase ? '' : 'disabled'}>
+        Masuk dengan Discord (Supabase OAuth)
+      </button>
+    </div>
+  `;
+
+  $('#modal-backdrop').classList.remove('hidden');
+  $('#auth-modal').classList.remove('hidden');
+}
+
+// ==================== ADMIN PANEL (7 TABS) ====================
+function openAdminModal() {
+  if (!isAdminUser()) {
+    showToast('Masukkan PIN Admin (default: 1234) untuk mengakses Mode Tuhan.', 'error');
+    openAuthModal();
+    return;
+  }
+  closeAllModals();
+  $('#admin-mode-subtitle').textContent = store.isCloudConnected
+    ? 'Terhubung ke Supabase Cloud · Perubahan tersinkronisasi real-time'
+    : 'Mode Statis Lokal · Gunakan Pengaturan & Hybrid untuk sambungkan Discord Webhook / Supabase';
+  renderAdminTab();
+  $('#modal-backdrop').classList.remove('hidden');
+  $('#admin-modal').classList.remove('hidden');
+}
+
+function renderAdminTab() {
+  $$('.admin-tab').forEach((btn) =>
+    btn.classList.toggle('active', btn.dataset.tab === currentAdminTab)
+  );
+  const body = $('#admin-tab-content');
+
+  if (currentAdminTab === 'orders') {
+    body.innerHTML = renderAdminOrdersTab();
+  } else if (currentAdminTab === 'products') {
+    body.innerHTML = renderAdminProductsTab();
+  } else if (currentAdminTab === 'categories') {
+    body.innerHTML = renderAdminCategoriesTab();
+  } else if (currentAdminTab === 'finance') {
+    body.innerHTML = renderAdminFinanceTab();
+  } else if (currentAdminTab === 'admins') {
+    body.innerHTML = renderAdminUsersTab();
+  } else if (currentAdminTab === 'logs') {
+    body.innerHTML = renderAdminLogsTab();
+  } else if (currentAdminTab === 'settings') {
+    body.innerHTML = renderAdminSettingsTab();
+  }
+}
+
+function renderAdminOrdersTab() {
+  const orders = store.state.orders;
+  if (!orders.length) {
+    return `<div class="empty-state">Belum ada orderan masuk.</div>`;
+  }
+  return `
+    <div class="admin-card">
+      <h4>Daftar Orderan Masuk (${orders.length})</h4>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>ID & Waktu</th>
+              <th>Pembeli</th>
+              <th>Item</th>
+              <th>Total</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${orders
+              .map(
+                (o) => `
+              <tr>
+                <td><strong>#${esc(o.id)}</strong><br/><small style="color:var(--text-muted)">${fmtDate(o.createdAt)}</small></td>
+                <td>${esc(o.buyerName)}${o.note ? `<br/><small style="color:var(--text-muted)">"${esc(o.note)}"</small>` : ''}</td>
+                <td>${o.items.map((i) => `${esc(i.name)} ×${i.qty}`).join('<br/>')}</td>
+                <td><strong>${fmtMoney(o.total)}</strong></td>
+                <td>
+                  <select class="select-input" style="min-width:130px" data-order-status="${esc(o.id)}">
+                    <option value="pending" ${o.status === 'pending' ? 'selected' : ''}>Menunggu</option>
+                    <option value="processing" ${o.status === 'processing' ? 'selected' : ''}>Diproses</option>
+                    <option value="completed" ${o.status === 'completed' ? 'selected' : ''}>Selesai</option>
+                    <option value="cancelled" ${o.status === 'cancelled' ? 'selected' : ''}>Dibatalkan</option>
+                  </select>
+                </td>
+              </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderAdminProductsTab() {
+  const editing = editingProductId
+    ? store.state.products.find((p) => p.id === editingProductId)
+    : null;
+
+  return `
+    <div class="admin-card">
+      <h4>${editing ? `Edit Produk: ${esc(editing.name)}` : 'Tambah Produk Baru'}</h4>
+      <form id="admin-product-form">
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label>Nama Produk</label>
+            <input type="text" id="prod-name" class="text-input" value="${esc(editing?.name || '')}" required />
+          </div>
+          <div class="form-group">
+            <label>Kategori</label>
+            <select id="prod-cat" class="select-input">
+              ${store.state.categories
+                .map(
+                  (c) =>
+                    `<option value="${esc(c.id)}" ${editing?.categoryId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Harga ($)</label>
+            <input type="number" id="prod-price" class="text-input" min="0" value="${editing?.price ?? 10000}" required />
+          </div>
+          <div class="form-group">
+            <label>Harga Coret / Asli (Opsional)</label>
+            <input type="number" id="prod-orig-price" class="text-input" min="0" value="${editing?.originalPrice ?? ''}" placeholder="Kosongkan jika tidak diskon" />
+          </div>
+          <div class="form-group">
+            <label>Stok</label>
+            <input type="number" id="prod-stock" class="text-input" min="0" value="${editing?.stock ?? 10}" required />
+          </div>
+          <div class="form-group">
+            <label>URL Gambar (atau upload file di bawah)</label>
+            <input type="text" id="prod-image" class="text-input" value="${esc(editing?.image && !editing.image.startsWith('data:image/svg') ? editing.image : '')}" placeholder="https://... (kosong = auto SVG)" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Upload Gambar Lokal (opsional, otomatis dikonversi)</label>
+          <input type="file" id="prod-image-file" accept="image/*" class="text-input" />
+        </div>
+        <div class="form-group">
+          <label>Deskripsi Singkat</label>
+          <input type="text" id="prod-desc" class="text-input" value="${esc(editing?.description || '')}" placeholder="Keterangan singkat produk..." />
+        </div>
+        <div style="display:flex;gap:18px;align-items:center;margin-bottom:14px;flex-wrap:wrap">
+          <label style="display:flex;align-items:center;gap:6px;font-size:0.82rem;cursor:pointer">
+            <input type="checkbox" id="prod-flash" ${editing?.flashSale ? 'checked' : ''} /> Tampilkan di Flash Sale
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:0.82rem;cursor:pointer">
+            <input type="checkbox" id="prod-official" ${editing ? (editing.official ? 'checked' : '') : 'checked'} /> Badge Official
+          </label>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button type="submit" class="btn-primary">${editing ? 'Simpan Perubahan' : '+ Tambah Produk'}</button>
+          ${editing ? '<button type="button" class="btn-secondary" id="cancel-edit-prod">Batal Edit</button>' : ''}
+        </div>
+      </form>
+    </div>
+
+    <div class="admin-card">
+      <h4>Katalog Produk (${store.state.products.length})</h4>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th>Produk</th><th>Kategori</th><th>Harga</th><th>Stok</th><th>Promo</th><th>Aksi</th></tr>
+          </thead>
+          <tbody>
+            ${store.state.products
+              .map((p) => {
+                const catName = store.state.categories.find((c) => c.id === p.categoryId)?.name || '-';
+                return `
+                <tr>
+                  <td><strong>${esc(p.name)}</strong></td>
+                  <td>${esc(catName)}</td>
+                  <td>${fmtMoney(p.price)}</td>
+                  <td>${p.stock}</td>
+                  <td>${p.flashSale ? '<span class="badge-flash">Flash</span>' : '-'}</td>
+                  <td style="display:flex;gap:6px">
+                    <button class="btn-secondary small" data-edit-prod="${esc(p.id)}">Edit</button>
+                    <button class="btn-danger small" data-del-prod="${esc(p.id)}">Hapus</button>
+                  </td>
+                </tr>`;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderAdminCategoriesTab() {
+  return `
+    <div class="admin-card">
+      <h4>Tambah Kategori Baru</h4>
+      <form id="admin-cat-form">
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label>Nama Kategori</label>
+            <input type="text" id="cat-name" class="text-input" placeholder="Contoh: Kendaraan" required />
+          </div>
+          <div class="form-group">
+            <label>Ikon Emoji</label>
+            <input type="text" id="cat-icon" class="text-input" value="📦" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Deskripsi</label>
+          <input type="text" id="cat-desc" class="text-input" placeholder="Deskripsi singkat kategori..." />
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;font-size:0.82rem;margin-bottom:12px;cursor:pointer">
+          <input type="checkbox" id="cat-admin-only" /> Khusus Admin (🔒)
+        </label>
+        <button type="submit" class="btn-primary">+ Tambah Kategori</button>
+      </form>
+    </div>
+
+    <div class="admin-card">
+      <h4>Daftar Kategori (${store.state.categories.length})</h4>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Ikon</th><th>Nama</th><th>Akses</th><th>Aksi</th></tr></thead>
+          <tbody>
+            ${store.state.categories
+              .map(
+                (c) => `
+              <tr>
+                <td>${esc(c.icon)}</td>
+                <td><strong>${esc(c.name)}</strong><br/><small style="color:var(--text-muted)">${esc(c.description)}</small></td>
+                <td>${c.adminOnly ? '<span class="status-pill pending">Khusus Admin</span>' : '<span class="status-pill completed">Publik</span>'}</td>
+                <td><button class="btn-danger small" data-del-cat="${esc(c.id)}">Hapus</button></td>
+              </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderAdminFinanceTab() {
+  const income = store.state.finance
+    .filter((f) => f.type === 'income')
+    .reduce((s, f) => s + Number(f.amount), 0);
+  const expense = store.state.finance
+    .filter((f) => f.type === 'expense')
+    .reduce((s, f) => s + Number(f.amount), 0);
+  const net = income - expense;
+
+  return `
+    <div class="stats-grid">
+      <div class="stat-box income"><span>Total Pemasukan</span><strong>${fmtMoney(income)}</strong></div>
+      <div class="stat-box expense"><span>Total Pengeluaran</span><strong>${fmtMoney(expense)}</strong></div>
+      <div class="stat-box"><span>Saldo Kas Bersih</span><strong>${fmtMoney(net)}</strong></div>
+    </div>
+
+    <div class="admin-card">
+      <h4>Catat Transaksi Keuangan</h4>
+      <form id="admin-finance-form">
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label>Jenis</label>
+            <select id="fin-type" class="select-input">
+              <option value="income">Pemasukan (+)</option>
+              <option value="expense">Pengeluaran (-)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Nominal ($)</label>
+            <input type="number" id="fin-amount" class="text-input" min="1" required />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Keterangan</label>
+          <input type="text" id="fin-note" class="text-input" placeholder="Contoh: Restock peluru 5.56mm" required />
+        </div>
+        <button type="submit" class="btn-primary">Catat Transaksi</button>
+      </form>
+    </div>
+
+    <div class="admin-card">
+      <h4>Buku Kas (${store.state.finance.length})</h4>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Waktu</th><th>Jenis</th><th>Keterangan</th><th>Nominal</th></tr></thead>
+          <tbody>
+            ${store.state.finance
+              .map(
+                (f) => `
+              <tr>
+                <td>${fmtDate(f.createdAt)}</td>
+                <td><span class="status-pill ${f.type === 'income' ? 'completed' : 'cancelled'}">${f.type === 'income' ? 'Masuk' : 'Keluar'}</span></td>
+                <td>${esc(f.note)}</td>
+                <td><strong>${f.type === 'income' ? '+' : '-'}${fmtMoney(f.amount)}</strong></td>
+              </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderAdminUsersTab() {
+  return `
+    <div class="admin-card">
+      <h4>Keamanan Admin Panel (Mode Statis)</h4>
+      <form id="admin-pin-form" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+        <div class="form-group" style="flex:1;margin:0">
+          <label>PIN Admin Lokal</label>
+          <input type="text" id="new-admin-pin" class="text-input" value="${esc(store.state.config.adminPin)}" required />
+        </div>
+        <button type="submit" class="btn-primary">Simpan PIN</button>
+      </form>
+    </div>
+
+    <div class="admin-card">
+      <h4>Whitelist Discord ID / Username Admin (Mode Supabase OAuth)</h4>
+      <form id="admin-discord-add-form" style="display:flex;gap:10px;margin-bottom:14px">
+        <input type="text" id="new-admin-discord" class="text-input" placeholder="Masukkan Discord ID atau username..." required />
+        <button type="submit" class="btn-primary">+ Tambah</button>
+      </form>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${(store.state.config.adminDiscordIds || [])
+          .map(
+            (id) => `
+          <span class="status-pill pending" style="gap:8px;padding:6px 12px">
+            ${esc(id)}
+            <button data-del-admin-id="${esc(id)}" style="border:none;background:none;cursor:pointer;color:inherit;font-weight:800">✕</button>
+          </span>`
+          )
+          .join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderAdminLogsTab() {
+  return `
+    <div class="admin-card">
+      <h4>Log Aktivitas Terbaru (${store.state.logs.length})</h4>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Waktu</th><th>Aktor</th><th>Aktivitas</th></tr></thead>
+          <tbody>
+            ${store.state.logs
+              .map(
+                (l) => `
+              <tr>
+                <td>${fmtDate(l.createdAt)}</td>
+                <td><strong>${esc(l.actor)}</strong></td>
+                <td>${esc(l.action)}</td>
+              </tr>`
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderAdminSettingsTab() {
+  const cfg = store.state.config;
+  return `
+    <form id="admin-settings-form">
+      <div class="admin-card">
+        <h4>Identitas Toko & Tampilan</h4>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label>Nama Toko</label>
+            <input type="text" id="set-store-name" class="text-input" value="${esc(cfg.storeName)}" />
+          </div>
+          <div class="form-group">
+            <label>Teks Bendera Hero (Max 10 huruf)</label>
+            <input type="text" id="set-flag-text" class="text-input" value="${esc(cfg.heroFlagText)}" maxlength="10" />
+          </div>
+          <div class="form-group">
+            <label>Tagline Hero</label>
+            <input type="text" id="set-tagline" class="text-input" value="${esc(cfg.tagline)}" />
+          </div>
+          <div class="form-group">
+            <label>Teks Footer Copyright</label>
+            <input type="text" id="set-copyright" class="text-input" value="${esc(cfg.footerCopyright)}" />
+          </div>
+          <div class="form-group">
+            <label>URL Video Hero (.mp4, opsional)</label>
+            <input type="text" id="set-hero-video" class="text-input" value="${esc(cfg.heroVideoUrl)}" placeholder="Kosongkan untuk bendera animasi default" />
+          </div>
+          <div class="form-group">
+            <label>URL Gambar Banner Hero (opsional)</label>
+            <input type="text" id="set-hero-img" class="text-input" value="${esc(cfg.heroImageUrl)}" placeholder="https://..." />
+          </div>
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;font-size:0.82rem;cursor:pointer">
+          <input type="checkbox" id="set-flash-active" ${cfg.flashSaleActive ? 'checked' : ''} /> Aktifkan Section Flash Sale
+        </label>
+      </div>
+
+      <div class="admin-card">
+        <h4>Opsi 1 — Integrasi Checkout Statis (Discord Webhook & WhatsApp)</h4>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label>Discord Webhook URL</label>
+            <input type="text" id="set-webhook" class="text-input" value="${esc(cfg.discordWebhookUrl)}" placeholder="https://discord.com/api/webhooks/..." />
+          </div>
+          <div class="form-group">
+            <label>Nomor WhatsApp (tanpa +, contoh: 628123...)</label>
+            <input type="text" id="set-wa" class="text-input" value="${esc(cfg.whatsappNumber)}" placeholder="6281234567890" />
+          </div>
+        </div>
+      </div>
+
+      <div class="admin-card">
+        <h4>Opsi 2 — Integrasi Supabase Cloud (Database & Login Discord OAuth)</h4>
+        <p style="margin:0 0 12px;font-size:0.78rem;color:var(--text-secondary)">
+          Status saat ini: <strong>${store.isCloudConnected ? '🟢 Terhubung ke Supabase' : '🟡 Mode Statis Lokal'}</strong>
+          ${store.cloudError ? `<br/><span style="color:var(--accent-danger)">Error: ${esc(store.cloudError)}</span>` : ''}
+        </p>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label>Supabase Project URL</label>
+            <input type="text" id="set-sb-url" class="text-input" value="${esc(cfg.supabaseUrl)}" placeholder="https://xxxx.supabase.co" />
+          </div>
+          <div class="form-group">
+            <label>Supabase Anon Public Key</label>
+            <input type="password" id="set-sb-key" class="text-input" value="${esc(cfg.supabaseAnonKey)}" placeholder="eyJhbGciOi..." />
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <button type="submit" class="btn-primary">Simpan Semua Pengaturan</button>
+          <button type="button" class="btn-secondary" id="sync-to-supabase-btn">Push Data Lokal ke Supabase</button>
+        </div>
+      </div>
+    </form>
+
+    <div class="admin-card" style="margin-bottom:0">
+      <h4>Backup & Restore Data (JSON)</h4>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <button class="btn-secondary" id="export-json-btn">⬇ Download Backup JSON</button>
+        <label class="btn-secondary" style="cursor:pointer">
+          ⬆ Restore dari JSON
+          <input type="file" id="import-json-input" accept="application/json" class="hidden" />
+        </label>
+      </div>
+    </div>
+  `;
+}
+
+// ==================== HERO CANVAS PARTICLES ====================
+function initHeroCanvas() {
+  const canvas = $('#hero-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  let w = 0;
+  let h = 0;
+  const embers = Array.from({ length: 42 }, () => ({
+    x: Math.random(),
+    y: Math.random(),
+    r: 1 + Math.random() * 2.2,
+    vy: 0.0004 + Math.random() * 0.0009,
+    vx: (Math.random() - 0.5) * 0.0004,
+    alpha: 0.2 + Math.random() * 0.55,
+  }));
+
+  function resize() {
+    w = canvas.width = canvas.offsetWidth || window.innerWidth;
+    h = canvas.height = canvas.offsetHeight || window.innerHeight;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  function frame() {
+    if (currentRoute === 'home') {
+      ctx.clearRect(0, 0, w, h);
+      for (const e of embers) {
+        e.y -= e.vy;
+        e.x += e.vx;
+        if (e.y < -0.05) {
+          e.y = 1.05;
+          e.x = Math.random();
+        }
+        ctx.beginPath();
+        ctx.arc(e.x * w, e.y * h, e.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(245, 158, 11, ${e.alpha})`;
+        ctx.fill();
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+// ==================== FLASH SALE TIMER ====================
+function startFlashCountdown() {
+  setInterval(() => {
+    if (flashSecondsLeft > 0) flashSecondsLeft--;
+    const hrs = String(Math.floor(flashSecondsLeft / 3600)).padStart(2, '0');
+    const mins = String(Math.floor((flashSecondsLeft % 3600) / 60)).padStart(2, '0');
+    const secs = String(flashSecondsLeft % 60).padStart(2, '0');
+    const el = $('#flash-countdown');
+    if (el) el.textContent = `${hrs} : ${mins} : ${secs}`;
+  }, 1000);
+}
+
+// ==================== GLOBAL EVENT DELEGATION ====================
+function bindEvents() {
+  // Click delegation
+  document.addEventListener('click', async (e) => {
+    const target = e.target;
+
+    // Route links
+    const routeEl = target.closest('[data-route]');
+    if (routeEl) {
+      e.preventDefault();
+      setRoute(routeEl.dataset.route);
+      return;
+    }
+
+    // Home subnav jump
+    const jumpEl = target.closest('[data-market-jump]');
+    if (jumpEl) {
+      e.preventDefault();
+      setRoute('market', { category: 'all', scrollTo: jumpEl.dataset.marketJump });
+      return;
+    }
+
+    const marketCatEl = target.closest('[data-market-cat]');
+    if (marketCatEl) {
+      e.preventDefault();
+      const catId = marketCatEl.dataset.marketCat;
+      const catObj = store.state.categories.find((c) => c.id === catId);
+      if (catObj?.adminOnly && !isAdminUser()) {
+        showToast('Kategori ini khusus Admin. Masuk dengan PIN Admin terlebih dahulu.', 'error');
+        openAuthModal();
+        return;
+      }
+      setRoute('market', { category: catId, scrollTo: 'products' });
+      return;
+    }
+
+    // Footer cat link
+    const footerCat = target.closest('[data-footer-cat]');
+    if (footerCat) {
+      setRoute('market', { category: footerCat.dataset.footerCat, scrollTo: 'products' });
+      return;
+    }
+
+    // Hero CTA
+    if (target.closest('#hero-shop-btn')) {
+      setRoute('market', { category: 'all' });
+      return;
+    }
+
+    // Theme toggle
+    if (target.closest('.theme-toggle-btn')) {
+      store.state.theme = store.state.theme === 'dark' ? 'light' : 'dark';
+      store.saveLocal();
+      applyTheme();
+      return;
+    }
+
+    // Category dropdown toggle
+    if (target.closest('#cat-dropdown-btn')) {
+      $('#cat-dropdown-menu').classList.toggle('hidden');
+      return;
+    } else if (!target.closest('.cat-dropdown-wrap')) {
+      $('#cat-dropdown-menu')?.classList.add('hidden');
+    }
+
+    // Select category inside Market
+    const selCat = target.closest('[data-select-cat]');
+    if (selCat) {
+      selectedCategory = selCat.dataset.selectCat;
+      $('#cat-dropdown-menu')?.classList.add('hidden');
+      renderMarket();
+      return;
+    }
+
+    if (target.closest('#view-all-cats-btn')) {
+      selectedCategory = 'all';
+      renderMarket();
+      $('#section-products')?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+
+    // Qty +/- inside Product Card
+    const qtyBtn = target.closest('[data-qty-delta]');
+    if (qtyBtn) {
+      const wrap = qtyBtn.closest('.qty-control');
+      const input = wrap.querySelector('.qty-input');
+      const max = Number(input.max) || 99;
+      const next = Math.min(max, Math.max(1, (Number(input.value) || 1) + Number(qtyBtn.dataset.qtyDelta)));
+      input.value = String(next);
+      return;
+    }
+
+    // Add to cart
+    const addBtn = target.closest('[data-add-cart]');
+    if (addBtn) {
+      const card = addBtn.closest('.product-card');
+      const qty = Number(card?.querySelector('.qty-input')?.value) || 1;
+      addToCart(addBtn.dataset.addCart, qty);
+      return;
+    }
+
+    // Wishlist toggle
+    const wishBtn = target.closest('[data-toggle-wish]');
+    if (wishBtn) {
+      const id = wishBtn.dataset.toggleWish;
+      const idx = store.state.wishlist.indexOf(id);
+      if (idx >= 0) {
+        store.state.wishlist.splice(idx, 1);
+        showToast('Dihapus dari Wishlist');
+      } else {
+        store.state.wishlist.push(id);
+        showToast('Disimpan ke Wishlist ❤');
+      }
+      store.saveLocal();
+      updateHeaderUI();
+      if (currentRoute === 'market') renderMarket();
+      if (!$('#wishlist-drawer').classList.contains('hidden')) openWishlistDrawer();
+      return;
+    }
+
+    // Move from wishlist to cart
+    const w2c = target.closest('[data-wish-to-cart]');
+    if (w2c) {
+      addToCart(w2c.dataset.wishToCart, 1);
+      return;
+    }
+
+    // Cart +/- inside drawer
+    const cInc = target.closest('[data-cart-inc]');
+    if (cInc) {
+      const item = store.state.cart.find((i) => i.productId === cInc.dataset.cartInc);
+      const prod = store.state.products.find((p) => p.id === cInc.dataset.cartInc);
+      if (item && prod && item.qty < prod.stock) {
+        item.qty++;
+        store.saveLocal();
+        updateHeaderUI();
+        renderCartDrawerBody();
+      }
+      return;
+    }
+    const cDec = target.closest('[data-cart-dec]');
+    if (cDec) {
+      const idx = store.state.cart.findIndex((i) => i.productId === cDec.dataset.cartDec);
+      if (idx >= 0) {
+        store.state.cart[idx].qty--;
+        if (store.state.cart[idx].qty <= 0) store.state.cart.splice(idx, 1);
+        store.saveLocal();
+        updateHeaderUI();
+        renderCartDrawerBody();
+      }
+      return;
+    }
+
+    // Open Drawers / Modals
+    if (target.closest('.open-wishlist-btn')) return openWishlistDrawer();
+    if (target.closest('.open-cart-btn')) return openCartDrawer();
+    if (target.closest('.open-orders-btn')) return openOrdersModal();
+    if (target.closest('.open-auth-btn')) return openAuthModal();
+    if (target.closest('.open-admin-btn') || target.closest('#auth-go-admin')) return openAdminModal();
+
+    if (target.closest('.close-drawers-btn') || target === $('#drawer-backdrop')) return closeAllDrawers();
+    if (target.closest('.close-modals-btn') || target === $('#modal-backdrop')) return closeAllModals();
+
+    // Checkout buttons
+    if (target.closest('#checkout-submit-btn')) return handleCheckout('standard');
+    if (target.closest('#checkout-wa-btn')) return handleCheckout('whatsapp');
+    if (target.closest('#checkout-copy-btn')) return handleCheckout('copy');
+
+    // Refresh orders
+    if (target.closest('#refresh-orders-btn')) {
+      if (store.isCloudConnected) await store.pullFromSupabase();
+      renderOrdersModalBody();
+      showToast('Status pesanan diperbarui');
+      return;
+    }
+
+    // Copy order receipt
+    const copyOrd = target.closest('[data-copy-order]');
+    if (copyOrd) {
+      const ord = store.state.orders.find((o) => o.id === copyOrd.dataset.copyOrder);
+      if (ord) {
+        await navigator.clipboard.writeText(store.buildOrderText(ord));
+        showToast('Struk pesanan disalin!');
+      }
+      return;
+    }
+
+    // Auth Logout & Discord OAuth
+    if (target.closest('#auth-logout-btn')) {
+      await store.signOut();
+      updateHeaderUI();
+      renderFooter();
+      if (currentRoute === 'market') renderMarket();
+      closeAllModals();
+      showToast('Anda telah keluar.');
+      return;
+    }
+
+    if (target.closest('#discord-oauth-btn')) {
+      try {
+        await store.signInWithDiscord();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+      return;
+    }
+
+    // Admin Tabs
+    const tabBtn = target.closest('.admin-tab');
+    if (tabBtn) {
+      currentAdminTab = tabBtn.dataset.tab;
+      editingProductId = null;
+      renderAdminTab();
+      return;
+    }
+
+    // Admin Product Edit / Delete
+    const editProdBtn = target.closest('[data-edit-prod]');
+    if (editProdBtn) {
+      editingProductId = editProdBtn.dataset.editProd;
+      renderAdminTab();
+      return;
+    }
+    if (target.closest('#cancel-edit-prod')) {
+      editingProductId = null;
+      renderAdminTab();
+      return;
+    }
+    const delProdBtn = target.closest('[data-del-prod]');
+    if (delProdBtn) {
+      const id = delProdBtn.dataset.delProd;
+      const prod = store.state.products.find((p) => p.id === id);
+      store.state.products = store.state.products.filter((p) => p.id !== id);
+      store.saveLocal();
+      await store.deleteProductCloud(id);
+      await store.addLog(store.state.user.name, `Menghapus produk: ${prod?.name || id}`);
+      renderAdminTab();
+      renderMarket();
+      showToast('Produk dihapus');
+      return;
+    }
+
+    // Admin Category Delete
+    const delCatBtn = target.closest('[data-del-cat]');
+    if (delCatBtn) {
+      const id = delCatBtn.dataset.delCat;
+      store.state.categories = store.state.categories.filter((c) => c.id !== id);
+      store.saveLocal();
+      await store.deleteCategoryCloud(id);
+      await store.addLog(store.state.user.name, `Menghapus kategori: ${id}`);
+      updateHeaderUI();
+      renderFooter();
+      renderAdminTab();
+      renderMarket();
+      showToast('Kategori dihapus');
+      return;
+    }
+
+    // Admin Discord ID remove
+    const delAdminId = target.closest('[data-del-admin-id]');
+    if (delAdminId) {
+      const val = delAdminId.dataset.delAdminId;
+      store.state.config.adminDiscordIds = store.state.config.adminDiscordIds.filter((i) => i !== val);
+      store.saveLocal();
+      renderAdminTab();
+      return;
+    }
+
+    // Export JSON Backup
+    if (target.closest('#export-json-btn')) {
+      const blob = new Blob([store.exportBackupJson()], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `broker-market-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Backup JSON berhasil diunduh');
+      return;
+    }
+
+    // Push all local catalog to Supabase
+    if (target.closest('#sync-to-supabase-btn')) {
+      if (!store.isCloudConnected) {
+        showToast('Simpan Supabase URL & Anon Key terlebih dahulu.', 'error');
+        return;
+      }
+      try {
+        for (const c of store.state.categories) await store.pushCategory(c);
+        for (const p of store.state.products) await store.pushProduct(p);
+        for (const o of store.state.orders) await store.pushOrder(o);
+        for (const f of store.state.finance) await store.pushFinance(f);
+        showToast('Seluruh data lokal berhasil disinkronkan ke Supabase!');
+      } catch (err) {
+        showToast('Gagal sync ke Supabase: ' + err.message, 'error');
+      }
+      return;
+    }
+  });
+
+  // Search input
+  const searchInput = $('#market-search-input');
+  const clearBtn = $('#search-clear-btn');
+  searchInput.addEventListener('input', () => {
+    searchQuery = searchInput.value;
+    clearBtn.classList.toggle('hidden', !searchQuery);
+    renderMarket();
+  });
+  clearBtn.addEventListener('click', () => {
+    searchQuery = '';
+    searchInput.value = '';
+    clearBtn.classList.add('hidden');
+    renderMarket();
+  });
+
+  // Sort select
+  $('#product-sort-select').addEventListener('change', (e) => {
+    sortMode = e.target.value;
+    renderMarket();
+  });
+
+  // Order status change in Admin Panel
+  document.addEventListener('change', async (e) => {
+    const sel = e.target.closest('[data-order-status]');
+    if (sel) {
+      const id = sel.dataset.orderStatus;
+      const nextStatus = sel.value;
+      const ord = store.state.orders.find((o) => o.id === id);
+      if (!ord) return;
+      const prevStatus = ord.status;
+      ord.status = nextStatus;
+
+      if (nextStatus === 'completed' && prevStatus !== 'completed') {
+        const finEntry = {
+          id: 'fin-' + Date.now(),
+          type: 'income',
+          amount: ord.total,
+          note: `Pembayaran Order #${ord.id} (${ord.buyerName})`,
+          createdAt: new Date().toISOString(),
+        };
+        store.state.finance.unshift(finEntry);
+        await store.pushFinance(finEntry);
+      }
+
+      store.saveLocal();
+      await store.pushOrder(ord);
+      await store.addLog(store.state.user.name, `Ubah status Order #${id} → ${nextStatus}`);
+      showToast(`Status Order #${id} diperbarui`);
+      return;
+    }
+
+    // Import JSON backup
+    if (e.target.id === 'import-json-input') {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        store.importBackupJson(text);
+        applyBranding();
+        updateHeaderUI();
+        renderFooter();
+        renderMarket();
+        renderAdminTab();
+        showToast('Backup JSON berhasil di-restore!');
+      } catch (err) {
+        showToast('File JSON tidak valid: ' + err.message, 'error');
+      }
+      return;
+    }
+
+    // Product image file upload -> base64
+    if (e.target.id === 'prod-image-file') {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const urlInput = $('#prod-image');
+        if (urlInput) urlInput.value = String(reader.result || '');
+        showToast('Gambar siap disimpan');
+      };
+      reader.readAsDataURL(file);
+    }
+  });
+
+  // Form submissions
+  document.addEventListener('submit', async (e) => {
+    const form = e.target;
+
+    // Local Login Form
+    if (form.id === 'local-login-form') {
+      e.preventDefault();
+      const name = $('#login-name-input').value.trim();
+      const pin = $('#login-pin-input').value.trim();
+      const isAdmin = pin !== '' && pin === String(store.state.config.adminPin);
+
+      if (pin !== '' && !isAdmin) {
+        showToast('PIN Admin salah!', 'error');
+        return;
+      }
+
+      store.state.user = {
+        name,
+        discordId: name,
+        isAdmin,
+        loggedIn: true,
+        provider: 'local',
+      };
+      store.saveLocal();
+      updateHeaderUI();
+      renderFooter();
+      if (currentRoute === 'market') renderMarket();
+      closeAllModals();
+      showToast(isAdmin ? `Selamat datang Admin ${name} ⚡` : `Masuk sebagai ${name}`);
+      return;
+    }
+
+    // Admin Product Form
+    if (form.id === 'admin-product-form') {
+      e.preventDefault();
+      const name = $('#prod-name').value.trim();
+      const categoryId = $('#prod-cat').value;
+      const price = Number($('#prod-price').value) || 0;
+      const origRaw = $('#prod-orig-price').value;
+      const originalPrice = origRaw ? Number(origRaw) : null;
+      const stock = Number($('#prod-stock').value) || 0;
+      const imgVal = $('#prod-image').value.trim();
+      const description = $('#prod-desc').value.trim();
+      const flashSale = $('#prod-flash').checked;
+      const official = $('#prod-official').checked;
+
+      const iconMap = {
+        senjata: 'weapon',
+        peluru: 'ammo',
+        barham: 'barham',
+        'barang-disnaker': 'disnaker',
+        'khusus-admin': 'admin',
+      };
+      const image = imgVal || makeProductSvg(name.slice(0, 14), '#10b981', iconMap[categoryId] || 'barham');
+
+      if (editingProductId) {
+        const idx = store.state.products.findIndex((p) => p.id === editingProductId);
+        if (idx >= 0) {
+          store.state.products[idx] = {
+            ...store.state.products[idx],
+            name,
+            categoryId,
+            price,
+            originalPrice,
+            stock,
+            image,
+            description,
+            flashSale,
+            official,
+          };
+          await store.pushProduct(store.state.products[idx]);
+          await store.addLog(store.state.user.name, `Memperbarui produk: ${name}`);
+        }
+        editingProductId = null;
+        showToast('Produk berhasil diperbarui!');
+      } else {
+        const newProd = {
+          id: 'prod-' + Date.now(),
+          name,
+          categoryId,
+          price,
+          originalPrice,
+          stock,
+          image,
+          description,
+          flashSale,
+          official,
+        };
+        store.state.products.unshift(newProd);
+        await store.pushProduct(newProd);
+        await store.addLog(store.state.user.name, `Menambahkan produk baru: ${name}`);
+        showToast('Produk baru ditambahkan!');
+      }
+
+      store.saveLocal();
+      renderAdminTab();
+      renderMarket();
+      return;
+    }
+
+    // Admin Category Form
+    if (form.id === 'admin-cat-form') {
+      e.preventDefault();
+      const name = $('#cat-name').value.trim();
+      const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cat-' + Date.now();
+      const cat = {
+        id,
+        name,
+        icon: $('#cat-icon').value.trim() || '📦',
+        description: $('#cat-desc').value.trim(),
+        adminOnly: $('#cat-admin-only').checked,
+      };
+      store.state.categories.push(cat);
+      store.saveLocal();
+      await store.pushCategory(cat);
+      await store.addLog(store.state.user.name, `Menambah kategori: ${name}`);
+      updateHeaderUI();
+      renderFooter();
+      renderAdminTab();
+      renderMarket();
+      showToast('Kategori baru ditambahkan!');
+      return;
+    }
+
+    // Admin Finance Form
+    if (form.id === 'admin-finance-form') {
+      e.preventDefault();
+      const entry = {
+        id: 'fin-' + Date.now(),
+        type: $('#fin-type').value,
+        amount: Number($('#fin-amount').value) || 0,
+        note: $('#fin-note').value.trim(),
+        createdAt: new Date().toISOString(),
+      };
+      store.state.finance.unshift(entry);
+      store.saveLocal();
+      await store.pushFinance(entry);
+      await store.addLog(store.state.user.name, `Catat keuangan (${entry.type}): ${fmtMoney(entry.amount)}`);
+      renderAdminTab();
+      showToast('Transaksi keuangan dicatat!');
+      return;
+    }
+
+    // Admin PIN form
+    if (form.id === 'admin-pin-form') {
+      e.preventDefault();
+      store.state.config.adminPin = $('#new-admin-pin').value.trim() || '1234';
+      store.saveLocal();
+      showToast('PIN Admin berhasil diperbarui');
+      return;
+    }
+
+    // Admin Discord ID form
+    if (form.id === 'admin-discord-add-form') {
+      e.preventDefault();
+      const id = $('#new-admin-discord').value.trim();
+      if (id && !store.state.config.adminDiscordIds.includes(id)) {
+        store.state.config.adminDiscordIds.push(id);
+        store.saveLocal();
+        renderAdminTab();
+        showToast('Discord Admin ditambahkan');
+      }
+      return;
+    }
+
+    // Admin Settings & Hybrid Form
+    if (form.id === 'admin-settings-form') {
+      e.preventDefault();
+      const cfg = store.state.config;
+      cfg.storeName = $('#set-store-name').value.trim() || 'BROKER MARKET';
+      cfg.heroFlagText = $('#set-flag-text').value.trim() || 'BROKER';
+      cfg.tagline = $('#set-tagline').value.trim();
+      cfg.footerCopyright = $('#set-copyright').value.trim();
+      cfg.heroVideoUrl = $('#set-hero-video').value.trim();
+      cfg.heroImageUrl = $('#set-hero-img').value.trim();
+      cfg.flashSaleActive = $('#set-flash-active').checked;
+      cfg.discordWebhookUrl = $('#set-webhook').value.trim();
+      cfg.whatsappNumber = $('#set-wa').value.trim();
+      cfg.supabaseUrl = $('#set-sb-url').value.trim();
+      cfg.supabaseAnonKey = $('#set-sb-key').value.trim();
+
+      store.saveLocal();
+      await store.initCloud();
+      applyBranding();
+      renderFooter();
+      renderMarket();
+      renderAdminTab();
+      showToast(
+        store.isCloudConnected
+          ? 'Pengaturan disimpan & terhubung ke Supabase Cloud!'
+          : 'Pengaturan disimpan (Mode Statis)!'
+      );
+    }
+  });
+
+  // Hash change
+  window.addEventListener('hashchange', () => {
+    const hash = window.location.hash.replace('#', '');
+    setRoute(hash === 'market' ? 'market' : 'home');
+  });
+}
+
+// ==================== BOOT ====================
+async function boot() {
+  applyTheme();
+  applyBranding();
+  updateHeaderUI();
+  renderFooter();
+  bindEvents();
+  initHeroCanvas();
+  startFlashCountdown();
+
+  const initialHash = window.location.hash.replace('#', '');
+  setRoute(initialHash === 'market' ? 'market' : 'home');
+
+  // Coba sambungkan Supabase di background jika kredensial sudah diisi
+  const connected = await store.initCloud();
+  if (connected) {
+    applyBranding();
+    updateHeaderUI();
+    renderFooter();
+    if (currentRoute === 'market') renderMarket();
+  }
+}
+
+boot();
