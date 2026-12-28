@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BROKER MARKET — Desktop Marketplace</title>
+  <meta name="description" content="BROKER MARKET — Marketplace Roleplay Modern dengan Mode Hybrid (GitHub Pages Statis + Discord Webhook / WhatsApp + Supabase)." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- ==================== HOME VIEW (#home) ==================== -->
+  <div id="view-home" class="view-section active">
+    <header class="home-header">
+      <div class="header-inner home-header-inner">
+        <div class="header-left-spacer"></div>
+        <a href="#home" class="brand-logo" data-route="home">
+          <span class="brand-emblem" id="home-brand-emblem">
+            <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M8 6L28 30M28 6L8 30" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+              <rect x="6" y="12" width="24" height="12" rx="3" fill="#0B0E14" stroke="currentColor" stroke-width="2"/>
+              <text x="18" y="21" text-anchor="middle" fill="currentColor" font-size="8" font-weight="800" font-family="Plus Jakarta Sans, sans-serif">BRK</text>
+            </svg>
+          </span>
+          <span class="brand-title" data-store-name>BROKER MARKET</span>
+        </a>
+        <div class="header-actions">
+          <button class="icon-pill-btn theme-toggle-btn" title="Ganti Tema Terang/Gelap" aria-label="Ganti Tema">
+            <span class="theme-icon">☀</span>
+          </button>
+          <button class="cart-pill-btn open-cart-btn" title="Keranjang Belanja">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+            <span class="cart-badge" data-cart-count>0</span>
+          </button>
+          <button class="admin-pill-btn open-admin-btn" title="Mode Tuhan — Admin Panel">
+            <span>⚡</span> Admin
+          </button>
+          <button class="user-pill-btn open-auth-btn" id="home-auth-btn">
+            <span class="user-avatar-dot" id="home-user-avatar">G</span>
+            <span id="home-auth-label">Masuk</span>
+          </button>
+        </div>
+      </div>
+
+      <nav class="home-subnav" id="home-subnav">
+        <a href="#home" class="subnav-link active" data-route="home">HOME</a>
+        <a href="#market" class="subnav-link" data-market-jump="flash-sale">FLASH SALE</a>
+        <a href="#market" class="subnav-link" data-market-cat="all">ALL PRODUCTS</a>
+        <span id="home-subnav-cats" class="subnav-dynamic-cats"></span>
+      </nav>
+    </header>
+
+    <main class="hero-stage">
+      <video id="hero-video" class="hero-media hidden" autoplay muted loop playsinline></video>
+      <img id="hero-image" class="hero-media hidden" alt="Hero Banner" />
+      <canvas id="hero-canvas" class="hero-canvas"></canvas>
+      <div class="hero-vignette"></div>
+
+      <div class="hero-emblem-center" id="hero-default-emblem">
+        <div class="flag-container">
+          <div class="flag-pole"></div>
+          <div class="flag-cloth">
+            <div class="flag-sheen"></div>
+            <div class="flag-insignia">
+              <svg class="crossed-blades" viewBox="0 0 280 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="metalGrad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#f8fafc"/>
+                    <stop offset="45%" stop-color="#94a3b8"/>
+                    <stop offset="55%" stop-color="#e2e8f0"/>
+                    <stop offset="100%" stop-color="#475569"/>
+                  </linearGradient>
+                </defs>
+                <!-- Left to right blade -->
+                <path d="M72 22 L92 14 L214 172 L192 186 Z" fill="url(#metalGrad)" stroke="#1e293b" stroke-width="3"/>
+                <path d="M58 10 L82 28 L72 40 L48 22 Z" fill="#cbd5e1" stroke="#0f172a" stroke-width="2.5"/>
+                <!-- Right to left blade -->
+                <path d="M208 22 L188 14 L66 172 L88 186 Z" fill="url(#metalGrad)" stroke="#1e293b" stroke-width="3"/>
+                <path d="M222 10 L198 28 L208 40 L232 22 Z" fill="#cbd5e1" stroke="#0f172a" stroke-width="2.5"/>
+                <!-- Banner plate -->
+                <path d="M24 66 Q140 52 256 66 L246 134 Q140 120 34 134 Z" fill="#0b0e14" stroke="url(#metalGrad)" stroke-width="4.5"/>
+                <text x="140" y="111" text-anchor="middle" fill="url(#metalGrad)" font-family="Plus Jakarta Sans, sans-serif" font-weight="800" font-size="40" letter-spacing="4" id="hero-flag-text">BROKER</text>
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-cta-wrap">
+        <p class="hero-subtitle" id="hero-tagline">Uang IC AEEEEE · Transaksi Cepat & Aman</p>
+        <button class="hero-cta-btn" id="hero-shop-btn">SHOP HERE</button>
+      </div>
+    </main>
+
+    <footer class="site-footer" id="home-footer"></footer>
+  </div>
+
+  <!-- ==================== MARKET VIEW (#market) ==================== -->
+  <div id="view-market" class="view-section">
+    <header class="market-header">
+      <div class="header-inner market-header-inner">
+        <div class="market-header-left">
+          <a href="#home" class="brand-logo compact" data-route="home">
+            <span class="brand-emblem small">
+              <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M8 6L28 30M28 6L8 30" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+                <rect x="6" y="12" width="24" height="12" rx="3" fill="#0B0E14" stroke="currentColor" stroke-width="2"/>
+                <text x="18" y="21" text-anchor="middle" fill="currentColor" font-size="8" font-weight="800">BRK</text>
+              </svg>
+            </span>
+            <span class="brand-title" data-store-name>BROKER MARKET</span>
+          </a>
+
+          <div class="cat-dropdown-wrap">
+            <button class="ghost-btn" id="cat-dropdown-btn">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+              <span>Kategori</span>
+            </button>
+            <div class="cat-dropdown-menu hidden" id="cat-dropdown-menu"></div>
+          </div>
+        </div>
+
+        <div class="search-bar-wrap">
+          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+          <input type="text" id="market-search-input" class="search-input" placeholder="Cari senjata, peluru, barham, atau barang disnaker..." autocomplete="off" />
+          <button id="search-clear-btn" class="search-clear hidden" title="Hapus pencarian">✕</button>
+        </div>
+
+        <div class="header-actions market-actions">
+          <span class="mode-badge" id="storage-mode-badge" title="Mode Penyimpanan Saat Ini">Mode Statis</span>
+          <button class="icon-pill-btn theme-toggle-btn" title="Ganti Tema">
+            <span class="theme-icon">☀</span>
+          </button>
+          <button class="icon-pill-btn open-wishlist-btn" title="Wishlist Saya">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+            <span class="mini-badge hidden" data-wishlist-count>0</span>
+          </button>
+          <button class="cart-pill-btn open-cart-btn" title="Keranjang Belanja">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+            <span class="cart-badge" data-cart-count>0</span>
+          </button>
+          <button class="ghost-btn open-orders-btn" title="Riwayat Pesanan">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            <span class="hide-sm">Pesanan</span>
+          </button>
+          <button class="admin-pill-btn open-admin-btn" title="Mode Tuhan — Admin Panel">
+            <span>⚡</span> <span class="hide-sm">Admin</span>
+          </button>
+          <button class="user-pill-btn open-auth-btn" id="market-auth-btn">
+            <span class="user-avatar-dot" id="market-user-avatar">G</span>
+            <span class="hide-sm" id="market-auth-label">Masuk</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="market-main container">
+      <!-- Kategori Pilihan -->
+      <section class="market-section" id="section-categories">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Kategori Pilihan</h2>
+            <p class="section-sub">Jelajahi perlengkapan IC berdasarkan kategori</p>
+          </div>
+          <button class="text-link-btn" id="view-all-cats-btn">Lihat Semua →</button>
+        </div>
+        <div class="category-grid" id="category-cards-grid"></div>
+      </section>
+
+      <!-- Flash Sale Hari Ini -->
+      <section class="market-section" id="section-flash-sale">
+        <div class="section-head flash-head">
+          <div class="flash-title-group">
+            <h2 class="section-title">⚡ Flash Sale Hari Ini</h2>
+            <span class="badge-danger">Stok Terbatas</span>
+            <div class="flash-countdown" id="flash-countdown">02 : 14 : 59</div>
+          </div>
+          <span class="flash-note">Harga spesial promo terbatas</span>
+        </div>
+        <div class="product-grid" id="flash-sale-grid"></div>
+      </section>
+
+      <!-- Rekomendasi Pilihan / All Products -->
+      <section class="market-section" id="section-products">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title" id="products-heading">Rekomendasi Pilihan</h2>
+            <p class="section-sub" id="products-count-sub">Menampilkan semua produk tersedia</p>
+          </div>
+          <div class="sort-wrap">
+            <select id="product-sort-select" class="select-input">
+              <option value="featured">Urutkan: Unggulan</option>
+              <option value="price-asc">Harga: Termurah</option>
+              <option value="price-desc">Harga: Termahal</option>
+              <option value="stock-desc">Stok Terbanyak</option>
+            </select>
+          </div>
+        </div>
+        <div class="filter-pills" id="category-filter-pills"></div>
+        <div class="product-grid" id="products-grid"></div>
+      </section>
+    </main>
+
+    <footer class="site-footer" id="market-footer"></footer>
+  </div>
+
+  <!-- ==================== DRAWERS ==================== -->
+  <div class="drawer-backdrop hidden" id="drawer-backdrop"></div>
+
+  <!-- Wishlist Drawer -->
+  <aside class="slide-drawer hidden" id="wishlist-drawer" aria-label="Wishlist Saya">
+    <div class="drawer-header">
+      <h3>❤ Wishlist Saya</h3>
+      <button class="icon-close-btn close-drawers-btn" aria-label="Tutup">✕</button>
+    </div>
+    <div class="drawer-body" id="wishlist-items-list"></div>
+  </aside>
+
+  <!-- Cart Drawer -->
+  <aside class="slide-drawer hidden" id="cart-drawer" aria-label="Keranjang Belanja">
+    <div class="drawer-header">
+      <h3>🛒 Keranjang Belanja</h3>
+      <button class="icon-close-btn close-drawers-btn" aria-label="Tutup">✕</button>
+    </div>
+    <div class="drawer-body" id="cart-items-list"></div>
+    <div class="drawer-footer" id="cart-footer">
+      <div class="form-group">
+        <label for="checkout-buyer-name">Nama Karakter IC / Discord</label>
+        <input type="text" id="checkout-buyer-name" class="text-input" placeholder="Contoh: Raka_Vance / @raka" />
+      </div>
+      <div class="form-group">
+        <label for="checkout-note">Catatan Order (Opsional)</label>
+        <textarea id="checkout-note" class="text-input" rows="2" placeholder="Lokasi COD, jam ketemuan, atau catatan khusus..."></textarea>
+      </div>
+      <div class="cart-summary-row">
+        <span>Total Pembayaran</span>
+        <strong class="cart-total-price" id="cart-total-display">$0</strong>
+      </div>
+      <div class="checkout-actions">
+        <button class="btn-primary full-width" id="checkout-submit-btn">Checkout Sekarang</button>
+        <div class="checkout-alt-row">
+          <button class="btn-secondary small" id="checkout-wa-btn" title="Kirim ringkasan order ke WhatsApp">WhatsApp</button>
+          <button class="btn-secondary small" id="checkout-copy-btn" title="Salin format order ke clipboard">Salin Format</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==================== MODALS ==================== -->
+  <div class="modal-backdrop hidden" id="modal-backdrop"></div>
+
+  <!-- Orders Modal -->
+  <div class="modal-dialog medium hidden" id="orders-modal" role="dialog" aria-modal="true">
+    <div class="modal-header">
+      <div>
+        <h3>📦 Riwayat Pembelian</h3>
+        <p class="modal-sub">Pantau status pesanan Anda secara langsung</p>
+      </div>
+      <div class="modal-head-actions">
+        <button class="btn-secondary small" id="refresh-orders-btn">↻ Refresh</button>
+        <button class="icon-close-btn close-modals-btn">✕</button>
+      </div>
+    </div>
+    <div class="modal-body" id="orders-list-body"></div>
+  </div>
+
+  <!-- Auth / Profile Modal -->
+  <div class="modal-dialog small hidden" id="auth-modal" role="dialog" aria-modal="true">
+    <div class="modal-header">
+      <h3>👤 Akun & Akses</h3>
+      <button class="icon-close-btn close-modals-btn">✕</button>
+    </div>
+    <div class="modal-body" id="auth-modal-body"></div>
+  </div>
+
+  <!-- Admin Panel Modal (Mode Tuhan) -->
+  <div class="modal-dialog xlarge hidden" id="admin-modal" role="dialog" aria-modal="true">
+    <div class="modal-header admin-modal-header">
+      <div class="admin-title-wrap">
+        <span class="admin-bolt">⚡</span>
+        <div>
+          <h3>Mode Tuhan — Admin Panel</h3>
+          <p class="modal-sub" id="admin-mode-subtitle">Kelola orderan, katalog produk, keuangan, dan integrasi Hybrid</p>
+        </div>
+      </div>
+      <button class="icon-close-btn close-modals-btn">✕</button>
+    </div>
+    <div class="admin-tabs" id="admin-tabs">
+      <button class="admin-tab active" data-tab="orders">Orderan Masuk</button>
+      <button class="admin-tab" data-tab="products">Produk & Stok</button>
+      <button class="admin-tab" data-tab="categories">Kategori</button>
+      <button class="admin-tab" data-tab="finance">Keuangan</button>
+      <button class="admin-tab" data-tab="admins">Kelola Admin</button>
+      <button class="admin-tab" data-tab="logs">Log Aktivitas</button>
+      <button class="admin-tab" data-tab="settings">Pengaturan & Hybrid</button>
+    </div>
+    <div class="modal-body admin-body" id="admin-tab-content"></div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
