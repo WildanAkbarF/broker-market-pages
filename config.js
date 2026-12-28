@@ -43,7 +43,7 @@ export const DEFAULT_CONFIG = {
   flashSaleActive: true,
   flashSaleHoursLeft: 3,
 
-  // Keamanan Admin Panel di Mode Statis (default PIN: 1234)
-  adminPin: '1234',
-  adminDiscordIds: ['1280418917122314240', 'admin_broker', 'WildanAkbarF'],
+  // Hak Akses Role (Owner bisa memberi/mencabut akses Admin di Panel Admin -> Kelola Admin)
+  ownerDiscordIds: ['1280418917122314240'],
+  adminDiscordIds: [],
 };
