@@ -42,6 +42,8 @@ export const DEFAULT_CONFIG = {
   // Pengaturan Flash Sale
   flashSaleActive: true,
   flashSaleHoursLeft: 3,
+  flashSaleEndTime: '', // ISO timestamp (diatur dari Admin Panel -> Produk & Stok)
+  flashSaleNote: 'Harga spesial promo terbatas',
 
   // Hak Akses Role (Owner bisa memberi/mencabut akses Admin di Panel Admin -> Kelola Admin)
   ownerDiscordIds: ['1280418917122314240'],
