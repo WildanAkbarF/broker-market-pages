@@ -3,13 +3,13 @@
  * - Mode 1 (Static/Local): Instant localStorage + Discord Webhook / WhatsApp Checkout
  * - Mode 2 (Cloud/Supabase): Auto-loads @supabase/supabase-js when URL & Anon Key exist
  */
-import { DEFAULT_CONFIG } from './config.js?v=20261228-6';
+import { DEFAULT_CONFIG } from './config.js?v=20261228-7';
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_PRODUCTS,
   DEFAULT_FINANCE,
   DEFAULT_LOGS,
-} from './data.js?v=20261228-6';
+} from './data.js?v=20261228-7';
 
 const STORAGE_KEY = 'broker_market_hybrid_state_v1';
 
@@ -83,6 +83,7 @@ export class HybridStore {
       f: this.state.finance,
       l: this.state.logs.slice(0, 20),
       a: this.state.config.adminDiscordIds,
+      fs: [this.state.config.flashSaleActive, this.state.config.flashSaleEndTime, this.state.config.flashSaleNote],
     });
   }
 
@@ -347,12 +348,25 @@ export class HybridStore {
     }
 
     if (logRes.data) {
-      this.state.logs = logRes.data.map((l) => ({
-        id: l.id,
-        actor: l.actor,
-        action: l.action,
-        createdAt: l.created_at,
-      }));
+      const visibleLogs = [];
+      for (const l of logRes.data) {
+        if (l.id === '__flash_sale_config__') {
+          try {
+            const fs = JSON.parse(l.action);
+            if (typeof fs.active === 'boolean') this.state.config.flashSaleActive = fs.active;
+            if (typeof fs.endTime === 'string') this.state.config.flashSaleEndTime = fs.endTime;
+            if (typeof fs.note === 'string') this.state.config.flashSaleNote = fs.note;
+          } catch (_) {}
+          continue;
+        }
+        visibleLogs.push({
+          id: l.id,
+          actor: l.actor,
+          action: l.action,
+          createdAt: l.created_at,
+        });
+      }
+      this.state.logs = visibleLogs;
     }
   }
 
@@ -442,6 +456,21 @@ export class HybridStore {
   async deleteFinanceCloud(financeId) {
     if (!this.isCloudConnected || !this.supabase) return;
     await this.supabase.from('finance_logs').delete().eq('id', financeId);
+  }
+
+  async pushFlashSaleConfig() {
+    if (!this.isCloudConnected || !this.supabase) return;
+    const payload = JSON.stringify({
+      active: Boolean(this.state.config.flashSaleActive),
+      endTime: this.state.config.flashSaleEndTime || '',
+      note: this.state.config.flashSaleNote || 'Harga spesial promo terbatas',
+    });
+    await this.supabase.from('activity_logs').upsert({
+      id: '__flash_sale_config__',
+      actor: '__system__',
+      action: payload,
+      created_at: new Date().toISOString(),
+    });
   }
 
   async pushAdminUser(discordId) {
