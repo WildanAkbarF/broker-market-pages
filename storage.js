@@ -26,8 +26,18 @@ export class HybridStore {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
+        const mergedConfig = { ...DEFAULT_CONFIG, ...(parsed.config || {}) };
+        if (!mergedConfig.discordClientId && DEFAULT_CONFIG.discordClientId) {
+          mergedConfig.discordClientId = DEFAULT_CONFIG.discordClientId;
+        }
+        if (!mergedConfig.logoUrl && DEFAULT_CONFIG.logoUrl) {
+          mergedConfig.logoUrl = DEFAULT_CONFIG.logoUrl;
+        }
+        mergedConfig.adminDiscordIds = Array.from(
+          new Set([...(DEFAULT_CONFIG.adminDiscordIds || []), ...(mergedConfig.adminDiscordIds || [])])
+        );
         return {
-          config: { ...DEFAULT_CONFIG, ...(parsed.config || {}) },
+          config: mergedConfig,
           categories: parsed.categories?.length ? parsed.categories : structuredClone(DEFAULT_CATEGORIES),
           products: parsed.products?.length ? parsed.products : structuredClone(DEFAULT_PRODUCTS),
           orders: Array.isArray(parsed.orders) ? parsed.orders : [],
