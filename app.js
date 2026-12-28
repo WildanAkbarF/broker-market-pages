@@ -2,8 +2,8 @@
  * BROKER MARKET — Main Application Controller
  * Mode Hybrid: GitHub Pages Statis + Discord Webhook/WA + Supabase Cloud
  */
-import { HybridStore } from './storage.js?v=20261228-2';
-import { makeProductSvg } from './data.js?v=20261228-2';
+import { HybridStore } from './storage.js?v=20261228-3';
+import { makeProductSvg } from './data.js?v=20261228-3';
 
 const store = new HybridStore();
 
@@ -1492,6 +1492,7 @@ function bindEvents() {
       const val = delAdminId.dataset.delAdminId;
       store.state.config.adminDiscordIds = store.state.config.adminDiscordIds.filter((i) => i !== val);
       store.saveLocal();
+      await store.deleteAdminUserCloud(val);
       await store.addLog(store.state.user.name, `Mencabut akses Admin: ${val}`);
       renderAdminTab();
       showToast(`Akses Admin ${val} dicabut`);
@@ -1740,6 +1741,7 @@ function bindEvents() {
       if (id && !store.state.config.adminDiscordIds.includes(id)) {
         store.state.config.adminDiscordIds.push(id);
         store.saveLocal();
+        await store.pushAdminUser(id);
         await store.addLog(store.state.user.name, `Memberi akses Admin ke: ${id}`);
         renderAdminTab();
         showToast(`Akses Admin diberikan ke ${id}`);
