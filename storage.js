@@ -3,13 +3,13 @@
  * - Mode 1 (Static/Local): Instant localStorage + Discord Webhook / WhatsApp Checkout
  * - Mode 2 (Cloud/Supabase): Auto-loads @supabase/supabase-js when URL & Anon Key exist
  */
-import { DEFAULT_CONFIG } from './config.js?v=20261228-3';
+import { DEFAULT_CONFIG } from './config.js?v=20261228-4';
 import {
   DEFAULT_CATEGORIES,
   DEFAULT_PRODUCTS,
   DEFAULT_FINANCE,
   DEFAULT_LOGS,
-} from './data.js?v=20261228-3';
+} from './data.js?v=20261228-4';
 
 const STORAGE_KEY = 'broker_market_hybrid_state_v1';
 
@@ -19,6 +19,82 @@ export class HybridStore {
     this.supabase = null;
     this.isCloudConnected = false;
     this.cloudError = null;
+    this.realtimeChannel = null;
+    this.pollTimer = null;
+    this.onChangeCallback = null;
+    this._syncDebounce = null;
+    this._lastSnapshot = '';
+  }
+
+  onRealtimeChange(cb) {
+    this.onChangeCallback = cb;
+  }
+
+  startRealtime() {
+    if (!this.supabase || !this.isCloudConnected) return;
+
+    // 1. Supabase Realtime WebSocket (instan < 1 detik jika publication aktif)
+    if (this.realtimeChannel) {
+      try {
+        this.supabase.removeChannel(this.realtimeChannel);
+      } catch (_) {}
+    }
+
+    const schedulePull = () => {
+      clearTimeout(this._syncDebounce);
+      this._syncDebounce = setTimeout(async () => {
+        try {
+          const changed = await this.syncIfChanged();
+          if (changed && this.onChangeCallback) this.onChangeCallback();
+        } catch (_) {}
+      }, 250);
+    };
+
+    try {
+      this.realtimeChannel = this.supabase
+        .channel('broker-market-live')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, schedulePull)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'categories' }, schedulePull)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, schedulePull)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'finance_logs' }, schedulePull)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'activity_logs' }, schedulePull)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'admin_users' }, schedulePull)
+        .subscribe();
+    } catch (err) {
+      console.warn('Realtime WebSocket fallback ke auto-sync:', err);
+    }
+
+    // 2. Fallback auto-sync tiap 4 detik (tetap live walau Realtime publication belum diaktifkan)
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = setInterval(async () => {
+      if (document.visibilityState !== 'visible' || !this.isCloudConnected) return;
+      try {
+        const changed = await this.syncIfChanged();
+        if (changed && this.onChangeCallback) this.onChangeCallback();
+      } catch (_) {}
+    }, 4000);
+  }
+
+  computeSnapshot() {
+    return JSON.stringify({
+      c: this.state.categories,
+      p: this.state.products,
+      o: this.state.orders,
+      f: this.state.finance,
+      l: this.state.logs.slice(0, 20),
+      a: this.state.config.adminDiscordIds,
+    });
+  }
+
+  async syncIfChanged() {
+    await this.pullFromSupabase();
+    const snap = this.computeSnapshot();
+    if (snap !== this._lastSnapshot) {
+      this._lastSnapshot = snap;
+      this.saveLocal();
+      return true;
+    }
+    return false;
   }
 
   loadLocal() {
@@ -156,7 +232,9 @@ export class HybridStore {
       await this.pullFromSupabase();
       this.isCloudConnected = true;
       this.cloudError = null;
+      this._lastSnapshot = this.computeSnapshot();
       this.saveLocal();
+      this.startRealtime();
       return true;
     } catch (err) {
       this.isCloudConnected = false;
