@@ -55,6 +55,7 @@ html, body {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   background-color: var(--bg-body);
   color: var(--text-primary);
+  min-width: 1280px;
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
 }
@@ -261,21 +262,23 @@ button, input, select, textarea {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 20px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  gap: 22px;
   padding: 10px 24px 12px;
   border-top: 1px solid var(--border-subtle);
   font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  overflow-x: auto;
 }
 
 .subnav-dynamic-cats {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 20px;
+  flex-wrap: nowrap;
+  gap: 22px;
 }
 
 .subnav-link {
@@ -449,12 +452,14 @@ button, input, select, textarea {
 /* ==================== MARKET HEADER & SEARCH ==================== */
 .market-header-inner {
   gap: 14px;
+  flex-wrap: nowrap;
 }
 
 .market-header-left {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .cat-dropdown-wrap {
@@ -586,7 +591,7 @@ button, input, select, textarea {
 /* Category Cards */
 .category-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 14px;
 }
 
@@ -715,7 +720,7 @@ button, input, select, textarea {
 /* Product Grid & Card */
 .product-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 18px;
 }
 
@@ -1404,35 +1409,9 @@ button, input, select, textarea {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ==================== RESPONSIVE ==================== */
-@media (max-width: 960px) {
-  .home-header-inner {
-    grid-template-columns: auto 1fr;
-  }
-  .header-left-spacer {
-    display: none;
-  }
-  .market-header-inner {
-    flex-wrap: wrap;
-  }
-  .search-bar-wrap {
-    order: 3;
-    max-width: none;
-    width: 100%;
-  }
-  .footer-inner {
-    grid-template-columns: 1fr 1fr;
-  }
-  .hide-sm {
-    display: none;
-  }
+/* ==================== DESKTOP-ONLY LOCK ==================== */
+.market-actions {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
-@media (max-width: 600px) {
-  .form-grid-2, .footer-inner {
-    grid-template-columns: 1fr;
-  }
-  .mode-badge {
-    display: none;
-  }
-}
