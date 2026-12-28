@@ -26,6 +26,11 @@ export const DEFAULT_CONFIG = {
   heroVideoUrl: '',
   heroImageUrl: '',
 
+  // Login Discord (langsung, tanpa server). Ambil dari https://discord.com/developers/applications
+  // Tambahkan Redirect URI: https://wildanakbarf.github.io/broker-market-pages/ di tab OAuth2
+  discordClientId: '',
+  requireLoginToCheckout: true,
+
   // Opsi 1 (Statis): Notifikasi checkout otomatis
   discordWebhookUrl: '',
   whatsappNumber: '', // Format internasional tanpa +, contoh: 6281234567890
