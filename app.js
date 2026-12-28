@@ -2,8 +2,8 @@
  * BROKER MARKET — Main Application Controller
  * Mode Hybrid: GitHub Pages Statis + Discord Webhook/WA + Supabase Cloud
  */
-import { HybridStore } from './storage.js';
-import { makeProductSvg } from './data.js';
+import { HybridStore } from './storage.js?v=20261228-2';
+import { makeProductSvg } from './data.js?v=20261228-2';
 
 const store = new HybridStore();
 
