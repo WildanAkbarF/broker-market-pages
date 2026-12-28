@@ -2,8 +2,8 @@
  * BROKER MARKET — Main Application Controller
  * Mode Hybrid: GitHub Pages Statis + Discord Webhook/WA + Supabase Cloud
  */
-import { HybridStore } from './storage.js?v=20261228-4';
-import { makeProductSvg } from './data.js?v=20261228-4';
+import { HybridStore } from './storage.js?v=20261228-5';
+import { makeProductSvg } from './data.js?v=20261228-5';
 
 const store = new HybridStore();
 
@@ -906,19 +906,26 @@ function renderAdminCategoriesTab() {
     </div>
 
     <div class="admin-card">
-      <h4>Daftar Kategori (${store.state.categories.length})</h4>
+      <h4>Daftar Kategori (${store.state.categories.length}) <small style="font-weight:500;color:var(--text-muted)">— Seret baris (⋮⋮) atau klik ▲▼ untuk mengatur urutan</small></h4>
       <div class="data-table-wrap">
         <table class="data-table">
-          <thead><tr><th>Ikon</th><th>Nama</th><th>Akses</th><th>Aksi</th></tr></thead>
-          <tbody>
+          <thead><tr><th style="width:42px">Urut</th><th>Ikon</th><th>Nama</th><th>Akses</th><th>Aksi</th></tr></thead>
+          <tbody id="admin-cat-sortable-list">
             ${store.state.categories
               .map(
-                (c) => `
-              <tr>
+                (c, idx) => `
+              <tr class="cat-drag-row" draggable="true" data-cat-id="${esc(c.id)}" data-cat-index="${idx}">
+                <td class="drag-handle-cell" title="Seret untuk memindahkan">⋮⋮</td>
                 <td>${esc(c.icon)}</td>
                 <td><strong>${esc(c.name)}</strong><br/><small style="color:var(--text-muted)">${esc(c.description)}</small></td>
                 <td>${c.adminOnly ? '<span class="status-pill pending">Khusus Admin</span>' : '<span class="status-pill completed">Publik</span>'}</td>
-                <td><button class="btn-danger small" data-del-cat="${esc(c.id)}">Hapus</button></td>
+                <td>
+                  <div style="display:flex;gap:6px;align-items:center">
+                    <button class="btn-secondary small" data-move-cat="${esc(c.id)}" data-move-dir="-1" ${idx === 0 ? 'disabled' : ''} title="Geser ke atas">▲</button>
+                    <button class="btn-secondary small" data-move-cat="${esc(c.id)}" data-move-dir="1" ${idx === store.state.categories.length - 1 ? 'disabled' : ''} title="Geser ke bawah">▼</button>
+                    <button class="btn-danger small" data-del-cat="${esc(c.id)}">Hapus</button>
+                  </div>
+                </td>
               </tr>`
               )
               .join('')}
@@ -1466,6 +1473,29 @@ function bindEvents() {
       return;
     }
 
+    // Admin Category Move Up / Down
+    const moveCatBtn = target.closest('[data-move-cat]');
+    if (moveCatBtn) {
+      const id = moveCatBtn.dataset.moveCat;
+      const dir = Number(moveCatBtn.dataset.moveDir);
+      const list = store.state.categories;
+      const idx = list.findIndex((c) => c.id === id);
+      const nextIdx = idx + dir;
+      if (idx >= 0 && nextIdx >= 0 && nextIdx < list.length) {
+        const [moved] = list.splice(idx, 1);
+        list.splice(nextIdx, 0, moved);
+        store.saveLocal();
+        await store.syncCategoryOrder();
+        await store.addLog(store.state.user.name, `Mengatur ulang urutan kategori: ${moved.name}`);
+        updateHeaderUI();
+        renderFooter();
+        renderAdminTab();
+        renderMarket();
+        showToast(`Urutan "${moved.name}" diperbarui`);
+      }
+      return;
+    }
+
     // Admin Category Delete
     const delCatBtn = target.closest('[data-del-cat]');
     if (delCatBtn) {
@@ -1778,6 +1808,68 @@ function bindEvents() {
           : 'Pengaturan disimpan (Mode Statis)!'
       );
     }
+  });
+
+  // Drag & drop reorder for Categories in Admin Panel
+  let draggedCatId = null;
+  document.addEventListener('dragstart', (e) => {
+    const row = e.target.closest('.cat-drag-row');
+    if (!row) return;
+    draggedCatId = row.dataset.catId;
+    row.classList.add('dragging');
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', draggedCatId);
+    }
+  });
+
+  document.addEventListener('dragover', (e) => {
+    const row = e.target.closest('.cat-drag-row');
+    if (!row || !draggedCatId) return;
+    e.preventDefault();
+    $$('.cat-drag-row.drag-over').forEach((el) => el.classList.remove('drag-over'));
+    if (row.dataset.catId !== draggedCatId) {
+      row.classList.add('drag-over');
+    }
+  });
+
+  document.addEventListener('dragleave', (e) => {
+    const row = e.target.closest('.cat-drag-row');
+    if (row) row.classList.remove('drag-over');
+  });
+
+  document.addEventListener('drop', async (e) => {
+    const row = e.target.closest('.cat-drag-row');
+    if (!row || !draggedCatId) return;
+    e.preventDefault();
+    const targetId = row.dataset.catId;
+    $$('.cat-drag-row').forEach((el) => el.classList.remove('dragging', 'drag-over'));
+    if (!targetId || targetId === draggedCatId) {
+      draggedCatId = null;
+      return;
+    }
+
+    const list = store.state.categories;
+    const fromIdx = list.findIndex((c) => c.id === draggedCatId);
+    const toIdx = list.findIndex((c) => c.id === targetId);
+    draggedCatId = null;
+    if (fromIdx < 0 || toIdx < 0) return;
+
+    const [moved] = list.splice(fromIdx, 1);
+    list.splice(toIdx, 0, moved);
+    store.saveLocal();
+    await store.syncCategoryOrder();
+    await store.addLog(store.state.user.name, `Memindahkan posisi kategori: ${moved.name}`);
+    updateHeaderUI();
+    renderFooter();
+    renderAdminTab();
+    renderMarket();
+    showToast(`Posisi kategori "${moved.name}" disimpan!`);
+  });
+
+  document.addEventListener('dragend', () => {
+    draggedCatId = null;
+    $$('.cat-drag-row').forEach((el) => el.classList.remove('dragging', 'drag-over'));
   });
 
   // Hash change
