@@ -1,0 +1,391 @@
+/**
+ * BROKER MARKET — Hybrid Storage Engine
+ * - Mode 1 (Static/Local): Instant localStorage + Discord Webhook / WhatsApp Checkout
+ * - Mode 2 (Cloud/Supabase): Auto-loads @supabase/supabase-js when URL & Anon Key exist
+ */
+import { DEFAULT_CONFIG } from './config.js';
+import {
+  DEFAULT_CATEGORIES,
+  DEFAULT_PRODUCTS,
+  DEFAULT_FINANCE,
+  DEFAULT_LOGS,
+} from './data.js';
+
+const STORAGE_KEY = 'broker_market_hybrid_state_v1';
+
+export class HybridStore {
+  constructor() {
+    this.state = this.loadLocal();
+    this.supabase = null;
+    this.isCloudConnected = false;
+    this.cloudError = null;
+  }
+
+  loadLocal() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          config: { ...DEFAULT_CONFIG, ...(parsed.config || {}) },
+          categories: parsed.categories?.length ? parsed.categories : structuredClone(DEFAULT_CATEGORIES),
+          products: parsed.products?.length ? parsed.products : structuredClone(DEFAULT_PRODUCTS),
+          orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+          finance: Array.isArray(parsed.finance) ? parsed.finance : structuredClone(DEFAULT_FINANCE),
+          logs: Array.isArray(parsed.logs) ? parsed.logs : structuredClone(DEFAULT_LOGS),
+          wishlist: Array.isArray(parsed.wishlist) ? parsed.wishlist : [],
+          cart: Array.isArray(parsed.cart) ? parsed.cart : [],
+          user: parsed.user || {
+            name: 'Guest',
+            discordId: '',
+            isAdmin: false,
+            loggedIn: false,
+            provider: 'local',
+          },
+          theme: parsed.theme || 'dark',
+        };
+      }
+    } catch (err) {
+      console.warn('Gagal membaca localStorage, menggunakan data default:', err);
+    }
+
+    return {
+      config: { ...DEFAULT_CONFIG },
+      categories: structuredClone(DEFAULT_CATEGORIES),
+      products: structuredClone(DEFAULT_PRODUCTS),
+      orders: [],
+      finance: structuredClone(DEFAULT_FINANCE),
+      logs: structuredClone(DEFAULT_LOGS),
+      wishlist: [],
+      cart: [],
+      user: {
+        name: 'Guest',
+        discordId: '',
+        isAdmin: false,
+        loggedIn: false,
+        provider: 'local',
+      },
+      theme: 'dark',
+    };
+  }
+
+  saveLocal() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+    } catch (err) {
+      console.warn('Gagal menyimpan ke localStorage:', err);
+    }
+  }
+
+  async initCloud() {
+    const { supabaseUrl, supabaseAnonKey } = this.state.config;
+    if (!supabaseUrl || !supabaseAnonKey) {
+      this.supabase = null;
+      this.isCloudConnected = false;
+      this.cloudError = null;
+      return false;
+    }
+
+    try {
+      const { createClient } = await import(
+        'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm'
+      );
+      this.supabase = createClient(supabaseUrl.trim(), supabaseAnonKey.trim());
+
+      // Check Discord OAuth / Supabase Auth session
+      const { data: sessionData } = await this.supabase.auth.getSession();
+      if (sessionData?.session?.user) {
+        const sbUser = sessionData.session.user;
+        const meta = sbUser.user_metadata || {};
+        const discordName = meta.full_name || meta.name || meta.user_name || sbUser.email || 'Discord User';
+        const discordId = meta.provider_id || meta.sub || sbUser.id;
+        const isAdmin = this.state.config.adminDiscordIds.some(
+          (id) => id.toLowerCase() === String(discordId).toLowerCase() || id.toLowerCase() === String(discordName).toLowerCase()
+        );
+        this.state.user = {
+          name: discordName,
+          discordId: String(discordId),
+          avatar: meta.avatar_url || '',
+          isAdmin: isAdmin || this.state.user.isAdmin,
+          loggedIn: true,
+          provider: 'discord',
+        };
+      }
+
+      // Try pulling cloud data (fails gracefully if tables not created yet)
+      await this.pullFromSupabase();
+      this.isCloudConnected = true;
+      this.cloudError = null;
+      this.saveLocal();
+      return true;
+    } catch (err) {
+      this.isCloudConnected = false;
+      this.cloudError = err.message || 'Gagal terhubung ke Supabase';
+      console.warn('Supabase init error:', err);
+      return false;
+    }
+  }
+
+  async pullFromSupabase() {
+    if (!this.supabase) return;
+
+    const [catRes, prodRes, ordRes, finRes, logRes] = await Promise.all([
+      this.supabase.from('categories').select('*').order('created_at', { ascending: true }),
+      this.supabase.from('products').select('*').order('created_at', { ascending: false }),
+      this.supabase.from('orders').select('*').order('created_at', { ascending: false }),
+      this.supabase.from('finance_logs').select('*').order('created_at', { ascending: false }),
+      this.supabase.from('activity_logs').select('*').order('created_at', { ascending: false }).limit(80),
+    ]);
+
+    if (catRes.error) throw catRes.error;
+
+    if (catRes.data?.length) {
+      this.state.categories = catRes.data.map((c) => ({
+        id: c.id,
+        name: c.name,
+        icon: c.icon || '📦',
+        description: c.description || '',
+        adminOnly: Boolean(c.admin_only),
+      }));
+    }
+
+    if (prodRes.data?.length) {
+      this.state.products = prodRes.data.map((p) => ({
+        id: p.id,
+        name: p.name,
+        categoryId: p.category_id,
+        price: Number(p.price),
+        originalPrice: p.original_price ? Number(p.original_price) : null,
+        stock: Number(p.stock),
+        flashSale: Boolean(p.flash_sale),
+        official: p.official !== false,
+        description: p.description || '',
+        image: p.image || '',
+      }));
+    }
+
+    if (ordRes.data) {
+      this.state.orders = ordRes.data.map((o) => ({
+        id: o.id,
+        buyerName: o.buyer_name,
+        discordId: o.discord_id || '',
+        note: o.note || '',
+        items: o.items || [],
+        total: Number(o.total),
+        status: o.status || 'pending',
+        createdAt: o.created_at,
+      }));
+    }
+
+    if (finRes.data) {
+      this.state.finance = finRes.data.map((f) => ({
+        id: f.id,
+        type: f.type,
+        amount: Number(f.amount),
+        note: f.note || '',
+        createdAt: f.created_at,
+      }));
+    }
+
+    if (logRes.data) {
+      this.state.logs = logRes.data.map((l) => ({
+        id: l.id,
+        actor: l.actor,
+        action: l.action,
+        createdAt: l.created_at,
+      }));
+    }
+  }
+
+  async pushProduct(product) {
+    if (!this.isCloudConnected || !this.supabase) return;
+    await this.supabase.from('products').upsert({
+      id: product.id,
+      name: product.name,
+      category_id: product.categoryId,
+      price: product.price,
+      original_price: product.originalPrice,
+      stock: product.stock,
+      flash_sale: product.flashSale,
+      official: product.official,
+      description: product.description,
+      image: product.image,
+    });
+  }
+
+  async deleteProductCloud(productId) {
+    if (!this.isCloudConnected || !this.supabase) return;
+    await this.supabase.from('products').delete().eq('id', productId);
+  }
+
+  async pushCategory(cat) {
+    if (!this.isCloudConnected || !this.supabase) return;
+    await this.supabase.from('categories').upsert({
+      id: cat.id,
+      name: cat.name,
+      icon: cat.icon,
+      description: cat.description,
+      admin_only: cat.adminOnly,
+    });
+  }
+
+  async deleteCategoryCloud(catId) {
+    if (!this.isCloudConnected || !this.supabase) return;
+    await this.supabase.from('categories').delete().eq('id', catId);
+  }
+
+  async pushOrder(order) {
+    if (!this.isCloudConnected || !this.supabase) return;
+    await this.supabase.from('orders').upsert({
+      id: order.id,
+      buyer_name: order.buyerName,
+      discord_id: order.discordId || '',
+      note: order.note || '',
+      items: order.items,
+      total: order.total,
+      status: order.status,
+      created_at: order.createdAt,
+    });
+  }
+
+  async pushFinance(entry) {
+    if (!this.isCloudConnected || !this.supabase) return;
+    await this.supabase.from('finance_logs').upsert({
+      id: entry.id,
+      type: entry.type,
+      amount: entry.amount,
+      note: entry.note,
+      created_at: entry.createdAt,
+    });
+  }
+
+  async addLog(actor, action) {
+    const entry = {
+      id: 'log-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      actor,
+      action,
+      createdAt: new Date().toISOString(),
+    };
+    this.state.logs.unshift(entry);
+    if (this.state.logs.length > 100) this.state.logs.pop();
+    this.saveLocal();
+
+    if (this.isCloudConnected && this.supabase) {
+      try {
+        await this.supabase.from('activity_logs').insert({
+          id: entry.id,
+          actor: entry.actor,
+          action: entry.action,
+          created_at: entry.createdAt,
+        });
+      } catch (_) {}
+    }
+  }
+
+  async signInWithDiscord() {
+    if (!this.supabase) {
+      throw new Error('Isi Supabase URL & Anon Key di Admin Panel → Pengaturan & Hybrid terlebih dahulu.');
+    }
+    const { error } = await this.supabase.auth.signInWithOAuth({
+      provider: 'discord',
+      options: { redirectTo: window.location.origin + window.location.pathname },
+    });
+    if (error) throw error;
+  }
+
+  async signOut() {
+    if (this.supabase) {
+      try {
+        await this.supabase.auth.signOut();
+      } catch (_) {}
+    }
+    this.state.user = {
+      name: 'Guest',
+      discordId: '',
+      isAdmin: false,
+      loggedIn: false,
+      provider: 'local',
+    };
+    this.saveLocal();
+  }
+
+  async sendDiscordWebhook(order) {
+    const url = (this.state.config.discordWebhookUrl || '').trim();
+    if (!url) return { sent: false, reason: 'no-webhook' };
+
+    const itemsLines = order.items
+      .map((item) => `• **${item.name}** × ${item.qty} — $${(item.price * item.qty).toLocaleString('en-US')}`)
+      .join('\n');
+
+    const payload = {
+      username: this.state.config.storeName || 'BROKER MARKET',
+      embeds: [
+        {
+          title: `🛒 Order Baru #${order.id}`,
+          color: 0x10b981,
+          fields: [
+            { name: 'Pembeli (IC / Discord)', value: order.buyerName || 'Guest', inline: true },
+            { name: 'Total', value: `**$${order.total.toLocaleString('en-US')}**`, inline: true },
+            { name: 'Item Pesanan', value: itemsLines || '-' },
+            { name: 'Catatan', value: order.note || '_Tidak ada catatan_' },
+          ],
+          footer: { text: `${this.state.config.storeName} · Mode Hybrid` },
+          timestamp: order.createdAt,
+        },
+      ],
+    };
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      throw new Error(`Discord Webhook gagal (HTTP ${res.status})`);
+    }
+    return { sent: true };
+  }
+
+  buildOrderText(order) {
+    const lines = [
+      `=== ORDER ${this.state.config.storeName} ===`,
+      `ID Order : ${order.id}`,
+      `Pembeli  : ${order.buyerName}`,
+      `Tanggal  : ${new Date(order.createdAt).toLocaleString('id-ID')}`,
+      `--------------------------------`,
+      ...order.items.map(
+        (it) => `- ${it.name} x${it.qty} = $${(it.price * it.qty).toLocaleString('en-US')}`
+      ),
+      `--------------------------------`,
+      `TOTAL    : $${order.total.toLocaleString('en-US')}`,
+      `Catatan  : ${order.note || '-'}`,
+    ];
+    return lines.join('\n');
+  }
+
+  exportBackupJson() {
+    return JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        config: this.state.config,
+        categories: this.state.categories,
+        products: this.state.products,
+        orders: this.state.orders,
+        finance: this.state.finance,
+      },
+      null,
+      2
+    );
+  }
+
+  importBackupJson(rawText) {
+    const parsed = JSON.parse(rawText);
+    if (parsed.config) this.state.config = { ...DEFAULT_CONFIG, ...parsed.config };
+    if (Array.isArray(parsed.categories)) this.state.categories = parsed.categories;
+    if (Array.isArray(parsed.products)) this.state.products = parsed.products;
+    if (Array.isArray(parsed.orders)) this.state.orders = parsed.orders;
+    if (Array.isArray(parsed.finance)) this.state.finance = parsed.finance;
+    this.saveLocal();
+  }
+}
