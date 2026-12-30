@@ -2,8 +2,8 @@
  * BROKER MARKET — Main Application Controller
  * Mode Hybrid: GitHub Pages Statis + Discord Webhook/WA + Supabase Cloud
  */
-import { HybridStore } from './storage.js?v=20261230-1';
-import { makeProductSvg } from './data.js?v=20261230-1';
+import { HybridStore } from './storage.js?v=20261230-2';
+import { makeProductSvg } from './data.js?v=20261230-2';
 
 const store = new HybridStore();
 
@@ -15,6 +15,7 @@ let currentAdminTab = 'orders';
 let editingProductId = null;
 let editingCategoryId = null;
 let editingFinanceId = null;
+let lastFlashLiveState = null;
 
 function getFlashRemainingSeconds() {
   const endIso = store.state.config.flashSaleEndTime;
@@ -23,6 +24,14 @@ function getFlashRemainingSeconds() {
     return Math.max(0, diff);
   }
   return (store.state.config.flashSaleHoursLeft || 3) * 3600;
+}
+
+function isFlashSaleLive() {
+  if (!store.state.config.flashSaleActive) return false;
+  if (store.state.config.flashSaleEndTime) {
+    return getFlashRemainingSeconds() > 0;
+  }
+  return true;
 }
 
 function toLocalDatetimeInputValue(iso) {
@@ -264,6 +273,13 @@ function updateHeaderUI() {
   $$('.open-admin-btn').forEach((btn) => {
     btn.classList.toggle('hidden', !isAdminUser());
   });
+
+  // Sembunyikan menu FLASH SALE di navbar Home jika jadwal Flash Sale sudah habis / nonaktif
+  const flashNavLink = $('[data-market-jump="flash-sale"]');
+  if (flashNavLink) {
+    const hasFlashProducts = getVisibleProducts().some((p) => p.flashSale);
+    flashNavLink.classList.toggle('hidden', !isFlashSaleLive() || !hasFlashProducts);
+  }
   ['#home-user-avatar', '#market-user-avatar'].forEach((sel) => {
     const el = $(sel);
     if (user?.avatar) {
@@ -302,6 +318,7 @@ function buildProductCardHtml(p) {
   const isWished = store.state.wishlist.includes(p.id);
   const outOfStock = p.stock <= 0;
   const lowStock = p.stock > 0 && p.stock <= 5;
+  const showFlashBadge = p.flashSale && isFlashSaleLive();
 
   return `
     <article class="product-card" data-product-id="${esc(p.id)}">
@@ -309,7 +326,7 @@ function buildProductCardHtml(p) {
         <img src="${esc(p.image || makeProductSvg(p.name))}" alt="${esc(p.name)}" loading="lazy" />
         <div class="product-badge-row">
           ${p.official ? '<span class="badge-official">Official</span>' : ''}
-          ${p.flashSale ? '<span class="badge-flash">Flash Sale</span>' : ''}
+          ${showFlashBadge ? '<span class="badge-flash">Flash Sale</span>' : ''}
         </div>
         <button class="wishlist-heart-btn ${isWished ? 'active' : ''}" data-toggle-wish="${esc(p.id)}" title="Simpan ke Wishlist">
           ${isWished ? '♥' : '♡'}
@@ -366,8 +383,7 @@ function renderMarket() {
   // 2. Flash Sale Section
   const flashSection = $('#section-flash-sale');
   const flashItems = visibleProds.filter((p) => p.flashSale);
-  const flashEnded = Boolean(store.state.config.flashSaleEndTime) && getFlashRemainingSeconds() <= 0;
-  if (!store.state.config.flashSaleActive || flashEnded || flashItems.length === 0 || searchQuery.trim()) {
+  if (!isFlashSaleLive() || flashItems.length === 0 || searchQuery.trim()) {
     flashSection.classList.add('hidden');
   } else {
     flashSection.classList.remove('hidden');
@@ -1308,14 +1324,24 @@ function initHeroCanvas() {
 
 // ==================== FLASH SALE TIMER ====================
 function updateFlashCountdownDisplay() {
+  const liveNow = isFlashSaleLive();
+  if (lastFlashLiveState !== null && lastFlashLiveState !== liveNow) {
+    lastFlashLiveState = liveNow;
+    updateHeaderUI();
+    if (currentRoute === 'market') renderMarket();
+    if (!liveNow) showToast('Waktu Flash Sale telah berakhir.');
+  } else {
+    lastFlashLiveState = liveNow;
+  }
+
   const el = $('#flash-countdown');
   if (!el) return;
-  const rem = getFlashRemainingSeconds();
-  if (store.state.config.flashSaleEndTime && rem <= 0) {
+  if (!liveNow) {
     el.textContent = '00 : 00 : 00';
-    if (currentRoute === 'market') $('#section-flash-sale')?.classList.add('hidden');
+    $('#section-flash-sale')?.classList.add('hidden');
     return;
   }
+  const rem = getFlashRemainingSeconds();
   const days = Math.floor(rem / 86400);
   const hrs = String(Math.floor((rem % 86400) / 3600)).padStart(2, '0');
   const mins = String(Math.floor((rem % 3600) / 60)).padStart(2, '0');
