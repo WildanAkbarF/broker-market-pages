@@ -310,6 +310,11 @@ button, input, select, textarea {
   background: radial-gradient(circle at 50% 35%, #23201b 0%, #0d1016 55%, #07090d 100%);
 }
 
+.hero-stage.has-custom-media {
+  justify-content: flex-end;
+  padding-bottom: 36px;
+}
+
 .hero-media, .hero-canvas {
   position: absolute;
   inset: 0;
