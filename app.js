@@ -2,8 +2,8 @@
  * BROKER MARKET — Main Application Controller
  * Mode Hybrid: GitHub Pages Statis + Discord Webhook/WA + Supabase Cloud
  */
-import { HybridStore } from './storage.js?v=20261228-7';
-import { makeProductSvg } from './data.js?v=20261228-7';
+import { HybridStore } from './storage.js?v=20261230-1';
+import { makeProductSvg } from './data.js?v=20261230-1';
 
 const store = new HybridStore();
 
@@ -121,21 +121,35 @@ function applyBranding() {
   const videoEl = $('#hero-video');
   const imgEl = $('#hero-image');
   const emblemEl = $('#hero-default-emblem');
+  const canvasEl = $('#hero-canvas');
+  const stageEl = $('.hero-stage');
 
   if (cfg.heroVideoUrl) {
-    videoEl.src = cfg.heroVideoUrl;
+    if (videoEl.getAttribute('src') !== cfg.heroVideoUrl) {
+      videoEl.setAttribute('src', cfg.heroVideoUrl);
+    }
+    videoEl.muted = true;
+    videoEl.loop = true;
+    videoEl.playsInline = true;
     videoEl.classList.remove('hidden');
+    videoEl.play().catch(() => {});
     imgEl.classList.add('hidden');
     emblemEl.classList.add('hidden');
+    canvasEl?.classList.add('hidden');
+    stageEl?.classList.add('has-custom-media');
   } else if (cfg.heroImageUrl) {
     imgEl.src = cfg.heroImageUrl;
     imgEl.classList.remove('hidden');
     videoEl.classList.add('hidden');
     emblemEl.classList.add('hidden');
+    canvasEl?.classList.add('hidden');
+    stageEl?.classList.add('has-custom-media');
   } else {
     videoEl.classList.add('hidden');
     imgEl.classList.add('hidden');
     emblemEl.classList.remove('hidden');
+    canvasEl?.classList.remove('hidden');
+    stageEl?.classList.remove('has-custom-media');
   }
 
   const modeBadge = $('#storage-mode-badge');
