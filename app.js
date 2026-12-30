@@ -2,8 +2,8 @@
  * BROKER MARKET — Main Application Controller
  * Mode Hybrid: GitHub Pages Statis + Discord Webhook/WA + Supabase Cloud
  */
-import { HybridStore } from './storage.js?v=20261230-2';
-import { makeProductSvg } from './data.js?v=20261230-2';
+import { HybridStore } from './storage.js?v=20261230-3';
+import { makeProductSvg } from './data.js?v=20261230-3';
 
 const store = new HybridStore();
 
@@ -92,6 +92,31 @@ function isOwnerUser() {
 
 function isAdminUser() {
   return Boolean(store.state.user?.loggedIn && (store.state.user?.isOwner || store.state.user?.isAdmin));
+}
+
+function getAdminActorLabel() {
+  const u = store.state.user;
+  const name = u?.name || u?.username || 'Admin';
+  const role = u?.isOwner ? '👑 Owner' : '⚡ Admin';
+  return `${name} (${role})`;
+}
+
+function parseAdminNote(rawNote) {
+  const str = String(rawNote || '');
+  const match = str.match(/\s*\[Admin:\s*(.+?)\]\s*$/);
+  if (match) {
+    return { cleanNote: str.slice(0, match.index).trim(), adminName: match[1].trim() };
+  }
+  return { cleanNote: str, adminName: '-' };
+}
+
+function findLastActorFor(keyword) {
+  if (!keyword) return '-';
+  const needle = String(keyword).toLowerCase();
+  const hit = store.state.logs.find(
+    (l) => l.actor !== 'System' && String(l.action || '').toLowerCase().includes(needle)
+  );
+  return hit ? hit.actor : '-';
 }
 
 function getVisibleCategories() {
@@ -755,9 +780,11 @@ function openAdminModal() {
     return;
   }
   closeAllModals();
-  $('#admin-mode-subtitle').textContent = store.isCloudConnected
-    ? 'Terhubung ke Supabase Cloud · Perubahan tersinkronisasi real-time'
-    : 'Mode Statis Lokal · Gunakan Pengaturan & Hybrid untuk sambungkan Discord Webhook / Supabase';
+  $('#admin-mode-subtitle').textContent = `Aktif sebagai: ${getAdminActorLabel()} · ${
+    store.isCloudConnected
+      ? 'Terhubung ke Supabase Cloud (Real-Time)'
+      : 'Mode Statis Lokal'
+  }`;
   renderAdminTab();
   $('#modal-backdrop').classList.remove('hidden');
   $('#admin-modal').classList.remove('hidden');
@@ -808,12 +835,14 @@ function renderAdminOrdersTab() {
           <tbody>
             ${orders
               .map(
-                (o) => `
+                (o) => {
+                  const handledBy = findLastActorFor(`#${o.id}`);
+                  return `
               <tr>
                 <td><strong>#${esc(o.id)}</strong><br/><small style="color:var(--text-muted)">${fmtDate(o.createdAt)}</small></td>
                 <td>${esc(o.buyerName)}${o.note ? `<br/><small style="color:var(--text-muted)">"${esc(o.note)}"</small>` : ''}</td>
                 <td>${o.items.map((i) => `${esc(i.name)} ×${i.qty}`).join('<br/>')}</td>
-                <td><strong>${fmtMoney(o.total)}</strong></td>
+                <td><strong>${fmtMoney(o.total)}</strong>${handledBy !== '-' ? `<br/><small style="color:var(--text-muted)">Oleh: ${esc(handledBy)}</small>` : ''}</td>
                 <td>
                   <div style="display:flex;gap:6px;align-items:center">
                     <select class="select-input" style="min-width:125px" data-order-status="${esc(o.id)}">
@@ -825,7 +854,8 @@ function renderAdminOrdersTab() {
                     <button class="btn-danger small" data-del-order="${esc(o.id)}" title="Hapus order">Hapus</button>
                   </div>
                 </td>
-              </tr>`
+              </tr>`;
+                }
               )
               .join('')}
           </tbody>
@@ -937,12 +967,13 @@ function renderAdminProductsTab() {
       <div class="data-table-wrap">
         <table class="data-table">
           <thead>
-            <tr><th>Produk</th><th>Kategori</th><th>Harga</th><th>Stok</th><th>Promo</th><th>Aksi</th></tr>
+            <tr><th>Produk</th><th>Kategori</th><th>Harga</th><th>Stok</th><th>Promo</th><th>Diubah Oleh</th><th>Aksi</th></tr>
           </thead>
           <tbody>
             ${store.state.products
               .map((p) => {
                 const catName = store.state.categories.find((c) => c.id === p.categoryId)?.name || '-';
+                const lastActor = findLastActorFor(p.name);
                 return `
                 <tr>
                   <td><strong>${esc(p.name)}</strong></td>
@@ -950,6 +981,7 @@ function renderAdminProductsTab() {
                   <td>${fmtMoney(p.price)}</td>
                   <td>${p.stock}</td>
                   <td>${p.flashSale ? '<span class="badge-flash">Flash</span>' : '-'}</td>
+                  <td><small style="color:var(--text-secondary)">${esc(lastActor)}</small></td>
                   <td style="display:flex;gap:6px">
                     <button class="btn-secondary small" data-edit-prod="${esc(p.id)}">Edit</button>
                     <button class="btn-danger small" data-del-prod="${esc(p.id)}">Hapus</button>
@@ -1067,11 +1099,12 @@ function renderAdminFinanceTab() {
         </div>
         <div class="form-group">
           <label>Keterangan</label>
-          <input type="text" id="fin-note" class="text-input" value="${esc(editing?.note || '')}" placeholder="Contoh: Restock peluru 5.56mm" required />
+          <input type="text" id="fin-note" class="text-input" value="${esc(editing ? parseAdminNote(editing.note).cleanNote : '')}" placeholder="Contoh: Restock peluru 5.56mm" required />
         </div>
-        <div style="display:flex;gap:8px">
+        <div style="display:flex;gap:8px;align-items:center">
           <button type="submit" class="btn-primary">${editing ? 'Simpan Perubahan' : 'Catat Transaksi'}</button>
           ${editing ? '<button type="button" class="btn-secondary" id="cancel-edit-fin">Batal Edit</button>' : ''}
+          <small style="color:var(--text-muted)">Dicatat oleh: <strong>${esc(getAdminActorLabel())}</strong></small>
         </div>
       </form>
     </div>
@@ -1080,22 +1113,24 @@ function renderAdminFinanceTab() {
       <h4>Buku Kas (${store.state.finance.length})</h4>
       <div class="data-table-wrap">
         <table class="data-table">
-          <thead><tr><th>Waktu</th><th>Jenis</th><th>Keterangan</th><th>Nominal</th><th>Aksi</th></tr></thead>
+          <thead><tr><th>Waktu</th><th>Jenis</th><th>Keterangan</th><th>Diinput Oleh</th><th>Nominal</th><th>Aksi</th></tr></thead>
           <tbody>
             ${store.state.finance
-              .map(
-                (f) => `
+              .map((f) => {
+                const parsed = parseAdminNote(f.note);
+                return `
               <tr>
                 <td>${fmtDate(f.createdAt)}</td>
                 <td><span class="status-pill ${f.type === 'income' ? 'completed' : 'cancelled'}">${f.type === 'income' ? 'Masuk' : 'Keluar'}</span></td>
-                <td>${esc(f.note)}</td>
+                <td>${esc(parsed.cleanNote)}</td>
+                <td><small style="color:var(--text-secondary)">${esc(parsed.adminName)}</small></td>
                 <td><strong>${f.type === 'income' ? '+' : '-'}${fmtMoney(f.amount)}</strong></td>
                 <td style="display:flex;gap:6px">
                   <button class="btn-secondary small" data-edit-fin="${esc(f.id)}">Edit</button>
                   <button class="btn-danger small" data-del-fin="${esc(f.id)}">Hapus</button>
                 </td>
-              </tr>`
-              )
+              </tr>`;
+              })
               .join('')}
           </tbody>
         </table>
@@ -1160,17 +1195,17 @@ function renderAdminUsersTab() {
 function renderAdminLogsTab() {
   return `
     <div class="admin-card">
-      <h4>Log Aktivitas Terbaru (${store.state.logs.length})</h4>
+      <h4>Log Aktivitas Admin & Order (${store.state.logs.length})</h4>
       <div class="data-table-wrap">
         <table class="data-table">
-          <thead><tr><th>Waktu</th><th>Aktor</th><th>Aktivitas</th></tr></thead>
+          <thead><tr><th>Waktu</th><th>Nama Admin / Pelaku</th><th>Aktivitas</th></tr></thead>
           <tbody>
             ${store.state.logs
               .map(
                 (l) => `
               <tr>
                 <td>${fmtDate(l.createdAt)}</td>
-                <td><strong>${esc(l.actor)}</strong></td>
+                <td><span class="status-pill ${String(l.actor).includes('Owner') || String(l.actor).includes('Admin') ? 'pending' : 'completed'}">${esc(l.actor)}</span></td>
                 <td>${esc(l.action)}</td>
               </tr>`
               )
@@ -1603,7 +1638,7 @@ function bindEvents() {
       store.state.products = store.state.products.filter((p) => p.id !== id);
       store.saveLocal();
       await store.deleteProductCloud(id);
-      await store.addLog(store.state.user.name, `Menghapus produk: ${prod?.name || id}`);
+      await store.addLog(getAdminActorLabel(), `Menghapus produk: ${prod?.name || id}`);
       renderAdminTab();
       renderMarket();
       showToast('Produk dihapus');
@@ -1617,7 +1652,7 @@ function bindEvents() {
       store.state.orders = store.state.orders.filter((o) => o.id !== id);
       store.saveLocal();
       await store.deleteOrderCloud(id);
-      await store.addLog(store.state.user.name, `Menghapus order: #${id}`);
+      await store.addLog(getAdminActorLabel(), `Menghapus order: #${id}`);
       renderAdminTab();
       showToast(`Order #${id} dihapus`);
       return;
@@ -1656,7 +1691,7 @@ function bindEvents() {
       store.state.finance = store.state.finance.filter((f) => f.id !== id);
       store.saveLocal();
       await store.deleteFinanceCloud(id);
-      await store.addLog(store.state.user.name, `Menghapus transaksi keuangan: ${id}`);
+      await store.addLog(getAdminActorLabel(), `Menghapus transaksi keuangan: ${id}`);
       renderAdminTab();
       showToast('Transaksi keuangan dihapus');
       return;
@@ -1675,7 +1710,7 @@ function bindEvents() {
         list.splice(nextIdx, 0, moved);
         store.saveLocal();
         await store.syncCategoryOrder();
-        await store.addLog(store.state.user.name, `Mengatur ulang urutan kategori: ${moved.name}`);
+        await store.addLog(getAdminActorLabel(), `Mengatur ulang urutan kategori: ${moved.name}`);
         updateHeaderUI();
         renderFooter();
         renderAdminTab();
@@ -1692,7 +1727,7 @@ function bindEvents() {
       store.state.categories = store.state.categories.filter((c) => c.id !== id);
       store.saveLocal();
       await store.deleteCategoryCloud(id);
-      await store.addLog(store.state.user.name, `Menghapus kategori: ${id}`);
+      await store.addLog(getAdminActorLabel(), `Menghapus kategori: ${id}`);
       updateHeaderUI();
       renderFooter();
       renderAdminTab();
@@ -1712,7 +1747,7 @@ function bindEvents() {
       store.state.config.adminDiscordIds = store.state.config.adminDiscordIds.filter((i) => i !== val);
       store.saveLocal();
       await store.deleteAdminUserCloud(val);
-      await store.addLog(store.state.user.name, `Mencabut akses Admin: ${val}`);
+      await store.addLog(getAdminActorLabel(), `Mencabut akses Admin: ${val}`);
       renderAdminTab();
       showToast(`Akses Admin ${val} dicabut`);
       return;
@@ -1787,7 +1822,7 @@ function bindEvents() {
           id: 'fin-' + Date.now(),
           type: 'income',
           amount: ord.total,
-          note: `Pembayaran Order #${ord.id} (${ord.buyerName})`,
+          note: `Pembayaran Order #${ord.id} (${ord.buyerName}) [Admin: ${getAdminActorLabel()}]`,
           createdAt: new Date().toISOString(),
         };
         store.state.finance.unshift(finEntry);
@@ -1796,7 +1831,7 @@ function bindEvents() {
 
       store.saveLocal();
       await store.pushOrder(ord);
-      await store.addLog(store.state.user.name, `Ubah status Order #${id} → ${nextStatus}`);
+      await store.addLog(getAdminActorLabel(), `Ubah status Order #${id} → ${nextStatus}`);
       showToast(`Status Order #${id} diperbarui`);
       return;
     }
@@ -1900,7 +1935,7 @@ function bindEvents() {
             official,
           };
           await store.pushProduct(store.state.products[idx]);
-          await store.addLog(store.state.user.name, `Memperbarui produk: ${name}`);
+          await store.addLog(getAdminActorLabel(), `Memperbarui produk: ${name}`);
         }
         editingProductId = null;
         showToast('Produk berhasil diperbarui!');
@@ -1919,7 +1954,7 @@ function bindEvents() {
         };
         store.state.products.unshift(newProd);
         await store.pushProduct(newProd);
-        await store.addLog(store.state.user.name, `Menambahkan produk baru: ${name}`);
+        await store.addLog(getAdminActorLabel(), `Menambahkan produk baru: ${name}`);
         showToast('Produk baru ditambahkan!');
       }
 
@@ -1948,7 +1983,7 @@ function bindEvents() {
             adminOnly,
           };
           await store.pushCategory(store.state.categories[idx]);
-          await store.addLog(store.state.user.name, `Mengubah kategori: ${name}`);
+          await store.addLog(getAdminActorLabel(), `Mengubah kategori: ${name}`);
         }
         editingCategoryId = null;
         showToast('Kategori berhasil diperbarui!');
@@ -1957,7 +1992,7 @@ function bindEvents() {
         const cat = { id, name, icon, description, adminOnly };
         store.state.categories.push(cat);
         await store.pushCategory(cat);
-        await store.addLog(store.state.user.name, `Menambah kategori: ${name}`);
+        await store.addLog(getAdminActorLabel(), `Menambah kategori: ${name}`);
         showToast('Kategori baru ditambahkan!');
       }
 
@@ -1976,6 +2011,9 @@ function bindEvents() {
       const amount = Number($('#fin-amount').value) || 0;
       const note = $('#fin-note').value.trim();
 
+      const actor = getAdminActorLabel();
+      const taggedNote = `${note} [Admin: ${actor}]`;
+
       if (editingFinanceId) {
         const idx = store.state.finance.findIndex((f) => f.id === editingFinanceId);
         if (idx >= 0) {
@@ -1983,10 +2021,10 @@ function bindEvents() {
             ...store.state.finance[idx],
             type,
             amount,
-            note,
+            note: taggedNote,
           };
           await store.pushFinance(store.state.finance[idx]);
-          await store.addLog(store.state.user.name, `Mengubah transaksi keuangan: ${note}`);
+          await store.addLog(actor, `Mengubah transaksi keuangan: ${note} (${fmtMoney(amount)})`);
         }
         editingFinanceId = null;
         showToast('Transaksi keuangan diperbarui!');
@@ -1995,12 +2033,12 @@ function bindEvents() {
           id: 'fin-' + Date.now(),
           type,
           amount,
-          note,
+          note: taggedNote,
           createdAt: new Date().toISOString(),
         };
         store.state.finance.unshift(entry);
         await store.pushFinance(entry);
-        await store.addLog(store.state.user.name, `Catat keuangan (${entry.type}): ${fmtMoney(entry.amount)}`);
+        await store.addLog(actor, `Catat keuangan (${entry.type}): ${note} — ${fmtMoney(entry.amount)}`);
         showToast('Transaksi keuangan dicatat!');
       }
 
@@ -2021,7 +2059,7 @@ function bindEvents() {
         store.state.config.adminDiscordIds.push(id);
         store.saveLocal();
         await store.pushAdminUser(id);
-        await store.addLog(store.state.user.name, `Memberi akses Admin ke: ${id}`);
+        await store.addLog(getAdminActorLabel(), `Memberi akses Admin ke: ${id}`);
         renderAdminTab();
         showToast(`Akses Admin diberikan ke ${id}`);
       }
@@ -2047,6 +2085,7 @@ function bindEvents() {
 
       store.saveLocal();
       await store.initCloud();
+      await store.addLog(getAdminActorLabel(), 'Memperbarui Pengaturan Market & Hybrid');
       applyBranding();
       renderFooter();
       renderMarket();
@@ -2108,7 +2147,7 @@ function bindEvents() {
     list.splice(toIdx, 0, moved);
     store.saveLocal();
     await store.syncCategoryOrder();
-    await store.addLog(store.state.user.name, `Memindahkan posisi kategori: ${moved.name}`);
+    await store.addLog(getAdminActorLabel(), `Memindahkan posisi kategori: ${moved.name}`);
     updateHeaderUI();
     renderFooter();
     renderAdminTab();
