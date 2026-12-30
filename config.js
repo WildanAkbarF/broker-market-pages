@@ -23,7 +23,7 @@ export const DEFAULT_CONFIG = {
   logoUrl: './assets/broker-logo.jpg',
 
   // Opsional: ganti hero dengan video (.mp4) atau gambar banner
-  heroVideoUrl: '',
+  heroVideoUrl: './assets/home-video.mp4',
   heroImageUrl: '',
 
   // Login Discord (langsung, tanpa server). Ambil dari https://discord.com/developers/applications
